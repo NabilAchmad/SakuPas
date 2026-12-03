@@ -25,6 +25,17 @@ export function formatIDR(amount: number, withPrefix = true): string {
   return withPrefix ? `${sign}Rp ${formatted}` : `${sign}${formatted}`;
 }
 
+export function formatNumberInput(raw: string): string {
+  const digits = raw.replace(/\D/g, '').replace(/^0+(?=\d)/, '');
+  if (!digits) return '';
+  return digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+export function parseNumberInput(formatted: string): number {
+  const digits = formatted.replace(/\D/g, '');
+  return digits ? parseInt(digits, 10) : 0;
+}
+
 export function formatCompactIDR(amount: number): string {
   const abs = Math.abs(amount);
   const sign = amount < 0 ? '-' : '';

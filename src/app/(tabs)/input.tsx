@@ -6,6 +6,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  KeyboardAvoidingView,
   LayoutAnimation,
   Modal,
   Platform,
@@ -17,14 +18,19 @@ import {
   UIManager,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FadeSlideIn, ScalePressable } from '../../components/AnimatedViews';
 import { AppHeader } from '../../components/AppHeader';
 import { FeedbackModal, FeedbackState } from '../../components/FeedbackModal';
 import { useFinance } from '../../store/FinanceContext';
 import { THEME } from '../../theme/colors';
 import { TransactionType } from '../../types/finance';
-import { formatCompactIDR, formatIDR } from '../../utils/financeEngine';
+import {
+  formatCompactIDR,
+  formatIDR,
+  formatNumberInput,
+  parseNumberInput,
+} from '../../utils/financeEngine';
 import { parseReceiptText, scanReceiptImageBase64 } from '../../utils/receiptParser';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -36,6 +42,7 @@ const QUICK_AMOUNTS = [10000, 20000, 50000, 100000];
 export default function QuickInputScreen() {
   const { openOcr } = useLocalSearchParams<{ openOcr?: string }>();
   const { categories, addTransaction } = useFinance();
+  const insets = useSafeAreaInsets();
 
   const [txType, setTxType] = useState<TransactionType>('expense');
   const [amountText, setAmountText] = useState('');
@@ -69,7 +76,7 @@ export default function QuickInputScreen() {
   }, [openOcr]);
 
   const parsedAmount = useMemo(
-    () => parseInt(amountText.replace(/\D/g, ''), 10) || 0,
+    () => parseNumberInput(amountText),
     [amountText]
   );
 
@@ -93,7 +100,7 @@ export default function QuickInputScreen() {
 
   const handleAddQuickAmount = (delta: number) => {
     triggerHaptic();
-    setAmountText(String(parsedAmount + delta));
+    setAmountText(formatNumberInput(String(parsedAmount + delta)));
   };
 
   const handlePickScreenshot = async () => {
@@ -126,11 +133,11 @@ export default function QuickInputScreen() {
       setTxType(parsed.type);
       setCategoryId(parsed.categoryId);
       setEwalletLabel(parsed.ewalletLabel);
-      setImgAmount(parsed.amount > 0 ? String(parsed.amount) : '');
+      setImgAmount(parsed.amount > 0 ? formatNumberInput(String(parsed.amount)) : '');
       setImgNote(parsed.note);
 
       if (parsed.amount > 0) {
-        setAmountText(String(parsed.amount));
+        setAmountText(formatNumberInput(String(parsed.amount)));
         setNote(parsed.note);
         setSource('ocr');
       } else {
@@ -156,20 +163,20 @@ export default function QuickInputScreen() {
     setTxType(parsed.type);
     setCategoryId(parsed.categoryId);
     setNote(parsed.note);
-    setAmountText(parsed.amount > 0 ? String(parsed.amount) : '');
+    setAmountText(parsed.amount > 0 ? formatNumberInput(String(parsed.amount)) : '');
     setSource('ocr');
     setEwalletLabel(parsed.ewalletLabel);
     setOcrModalVisible(false);
   };
 
   const handleApplyScreenshot = () => {
-    const amountNum = parseInt(imgAmount.replace(/\D/g, ''), 10) || 0;
+    const amountNum = parseNumberInput(imgAmount);
     if (amountNum <= 0) {
       showFeedback('error', 'Nominal Kosong', 'Masukkan nominal yang tertera di screenshot.');
       return;
     }
     setTxType('expense');
-    setAmountText(String(amountNum));
+    setAmountText(formatNumberInput(String(amountNum)));
     if (imgNote.trim()) setNote(imgNote.trim());
     setSource('ocr');
     setEwalletLabel('E-Wallet');
@@ -215,126 +222,136 @@ export default function QuickInputScreen() {
         }
       />
 
-      <ScrollView
-        contentContainerStyle={styles.container}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
       >
-        {/* Transaction Type Tabs */}
-        <View style={styles.typeTabs}>
-          {(['expense', 'income'] as TransactionType[]).map((t) => {
-            const active = txType === t;
-            const label = t === 'expense' ? 'Pengeluaran' : 'Pemasukan';
-            return (
-              <Pressable
-                key={t}
-                style={[styles.typeTab, active && styles.typeTabActive]}
-                onPress={() => handleTypeChange(t)}
-              >
-                <Text style={[styles.typeTabText, active && styles.typeTabTextActive]}>{label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        {/* Direct Nominal Input Card */}
-        <FadeSlideIn delay={0}>
-          <View style={styles.amountCard}>
-            <Text style={styles.label}>Nominal</Text>
-            <View style={styles.amountInputRow}>
-              <Text style={styles.rpPrefix}>Rp</Text>
-              <TextInput
-                style={styles.amountInput}
-                keyboardType="numeric"
-                placeholder="0"
-                placeholderTextColor="#CBD5E1"
-                value={amountText}
-                onChangeText={(t) => setAmountText(t.replace(/\D/g, ''))}
-              />
-              {parsedAmount > 0 && (
-                <Pressable onPress={() => setAmountText('')} hitSlop={8}>
-                  <Feather name="x-circle" size={18} color={THEME.textMuted} />
-                </Pressable>
-              )}
-            </View>
-
-            {/* Quick Amount Presets */}
-            <View style={styles.quickRow}>
-              {QUICK_AMOUNTS.map((val) => (
-                <ScalePressable
-                  key={val}
-                  scaleTo={0.93}
-                  style={styles.quickChip}
-                  onPress={() => handleAddQuickAmount(val)}
+        <ScrollView
+          contentContainerStyle={styles.container}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+        >
+          {/* Transaction Type Tabs */}
+          <View style={styles.typeTabs}>
+            {(['expense', 'income'] as TransactionType[]).map((t) => {
+              const active = txType === t;
+              const label = t === 'expense' ? 'Pengeluaran' : 'Pemasukan';
+              return (
+                <Pressable
+                  key={t}
+                  style={[styles.typeTab, active && styles.typeTabActive]}
+                  onPress={() => handleTypeChange(t)}
                 >
-                  <Text style={styles.quickChipText}>+{formatCompactIDR(val).replace('Rp ', '')}</Text>
-                </ScalePressable>
-              ))}
-            </View>
+                  <Text style={[styles.typeTabText, active && styles.typeTabTextActive]}>{label}</Text>
+                </Pressable>
+              );
+            })}
           </View>
-        </FadeSlideIn>
 
-        {/* Category Selector (Only for Pengeluaran) */}
-        {txType === 'expense' && (
-          <FadeSlideIn delay={50}>
-            <Text style={styles.label}>Kategori</Text>
-            <View style={styles.catGrid}>
-              {filteredCategories.map((cat) => {
-                const selected = categoryId === cat.id;
-                return (
+          {/* Direct Nominal Input Card */}
+          <FadeSlideIn delay={0}>
+            <View style={styles.amountCard}>
+              <Text style={styles.label}>Nominal</Text>
+              <View style={styles.amountInputRow}>
+                <Text style={styles.rpPrefix}>Rp</Text>
+                <TextInput
+                  style={styles.amountInput}
+                  keyboardType="numeric"
+                  placeholder="0"
+                  placeholderTextColor="#CBD5E1"
+                  value={amountText}
+                  onChangeText={(t) => setAmountText(formatNumberInput(t))}
+                />
+                {parsedAmount > 0 && (
+                  <Pressable onPress={() => setAmountText('')} hitSlop={8}>
+                    <Feather name="x-circle" size={18} color={THEME.textMuted} />
+                  </Pressable>
+                )}
+              </View>
+
+              {/* Quick Amount Presets */}
+              <View style={styles.quickRow}>
+                {QUICK_AMOUNTS.map((val) => (
                   <ScalePressable
-                    key={cat.id}
-                    scaleTo={0.94}
-                    style={[styles.catChip, selected && styles.catChipActive]}
-                    onPress={() => {
-                      triggerHaptic();
-                      setCategoryId(cat.id);
-                    }}
+                    key={val}
+                    scaleTo={0.93}
+                    style={styles.quickChip}
+                    onPress={() => handleAddQuickAmount(val)}
                   >
-                    <Feather
-                      name={cat.icon as keyof typeof Feather.glyphMap}
-                      size={14}
-                      color={selected ? '#FFFFFF' : THEME.secondary}
-                    />
-                    <Text style={[styles.catChipText, selected && { color: '#FFFFFF' }]}>
-                      {cat.label}
-                    </Text>
+                    <Text style={styles.quickChipText}>+{formatCompactIDR(val).replace('Rp ', '')}</Text>
                   </ScalePressable>
-                );
-              })}
+                ))}
+              </View>
             </View>
           </FadeSlideIn>
-        )}
 
-        {/* Note */}
-        <FadeSlideIn delay={90}>
-          <Text style={styles.label}>Catatan (opsional)</Text>
-          <TextInput
-            style={styles.noteInput}
-            placeholder={
-              txType === 'income'
-                ? 'Contoh: Gaji, Bonus, Transfer masuk...'
-                : 'Contoh: Kopi Kenangan, Bayar QRIS...'
-            }
-            placeholderTextColor="#94A3B8"
-            value={note}
-            onChangeText={setNote}
-          />
-        </FadeSlideIn>
+          {/* Category Selector (Only for Pengeluaran) */}
+          {txType === 'expense' && (
+            <FadeSlideIn delay={50}>
+              <Text style={styles.label}>Kategori</Text>
+              <View style={styles.catGrid}>
+                {filteredCategories.map((cat) => {
+                  const selected = categoryId === cat.id;
+                  return (
+                    <ScalePressable
+                      key={cat.id}
+                      scaleTo={0.94}
+                      style={[styles.catChip, selected && styles.catChipActive]}
+                      onPress={() => {
+                        triggerHaptic();
+                        setCategoryId(cat.id);
+                      }}
+                    >
+                      <Feather
+                        name={cat.icon as keyof typeof Feather.glyphMap}
+                        size={14}
+                        color={selected ? '#FFFFFF' : THEME.secondary}
+                      />
+                      <Text style={[styles.catChipText, selected && { color: '#FFFFFF' }]}>
+                        {cat.label}
+                      </Text>
+                    </ScalePressable>
+                  );
+                })}
+              </View>
+            </FadeSlideIn>
+          )}
 
-        <FadeSlideIn delay={130}>
+          {/* Note */}
+          <FadeSlideIn delay={90}>
+            <Text style={styles.label}>Catatan (opsional)</Text>
+            <TextInput
+              style={styles.noteInput}
+              placeholder={
+                txType === 'income'
+                  ? 'Contoh: Gaji, Bonus, Transfer masuk...'
+                  : 'Contoh: Kopi Kenangan, Bayar QRIS...'
+              }
+              placeholderTextColor="#94A3B8"
+              value={note}
+              onChangeText={setNote}
+            />
+          </FadeSlideIn>
+        </ScrollView>
+
+        {/* Responsive Sticky Action Bar Above Keyboard */}
+        <View style={[styles.stickyFooter, { paddingBottom: Math.max(insets.bottom, 16) }]}>
           <ScalePressable style={styles.saveBtn} onPress={handleSave}>
             <Feather name="check-circle" size={18} color="#FFFFFF" />
             <Text style={styles.saveBtnText}>
               {parsedAmount > 0 ? `Simpan ${formatIDR(parsedAmount)}` : 'Simpan Transaksi'}
             </Text>
           </ScalePressable>
-        </FadeSlideIn>
-      </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
 
       {/* Modal Scan / Paste Struk E-Wallet */}
       <Modal visible={ocrModalVisible} animationType="slide" transparent>
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Catat dari Struk / Notif</Text>
@@ -391,7 +408,7 @@ export default function QuickInputScreen() {
                       placeholder="Nominal di struk (Rp)"
                       placeholderTextColor="#94A3B8"
                       value={imgAmount}
-                      onChangeText={setImgAmount}
+                      onChangeText={(t) => setImgAmount(formatNumberInput(t))}
                     />
                     <TextInput
                       style={styles.noteInput}
@@ -428,7 +445,7 @@ export default function QuickInputScreen() {
               </>
             )}
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <FeedbackModal
@@ -583,6 +600,13 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.primary,
     paddingVertical: 15,
     borderRadius: 14,
+  },
+  stickyFooter: {
+    backgroundColor: THEME.background,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: THEME.border,
   },
   saveBtnText: {
     color: '#FFFFFF',

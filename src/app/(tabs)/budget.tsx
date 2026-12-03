@@ -17,7 +17,12 @@ import { FeedbackModal, FeedbackState } from '../../components/FeedbackModal';
 import { useFinance } from '../../store/FinanceContext';
 import { THEME } from '../../theme/colors';
 import { BudgetBucket } from '../../types/finance';
-import { calculatePeriodBudget, formatIDR } from '../../utils/financeEngine';
+import {
+  calculatePeriodBudget,
+  formatIDR,
+  formatNumberInput,
+  parseNumberInput,
+} from '../../utils/financeEngine';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -41,7 +46,9 @@ export default function BudgetScreen() {
   const [mode, setMode] = useState<'503020' | 'custom'>(
     budgetRule.needsPct === 50 && budgetRule.wantsPct === 30 ? '503020' : 'custom'
   );
-  const [limitInput, setLimitInput] = useState(String(budgetRule.monthlyBudgetLimit));
+  const [limitInput, setLimitInput] = useState(
+    formatNumberInput(String(budgetRule.monthlyBudgetLimit))
+  );
   const [needsInput, setNeedsInput] = useState(String(budgetRule.needsPct));
   const [wantsInput, setWantsInput] = useState(String(budgetRule.wantsPct));
   const [savingsInput, setSavingsInput] = useState(String(budgetRule.savingsPct));
@@ -68,11 +75,11 @@ export default function BudgetScreen() {
   };
 
   const handleSaveCustom = () => {
-    const limit = parseInt(limitInput.replace(/\D/g, ''), 10);
+    const limit = parseNumberInput(limitInput);
     const n = parseInt(needsInput, 10) || 0;
     const w = parseInt(wantsInput, 10) || 0;
     const s = parseInt(savingsInput, 10) || 0;
-    if (Number.isNaN(limit) || limit <= 0) {
+    if (limit <= 0) {
       setFeedback({
         visible: true,
         type: 'error',
@@ -104,7 +111,7 @@ export default function BudgetScreen() {
     });
   };
 
-  const parsedPeriodAmt = parseInt(periodAmount.replace(/\D/g, ''), 10) || 0;
+  const parsedPeriodAmt = parseNumberInput(periodAmount);
   const parsedDuration = Math.max(1, parseInt(periodDuration.replace(/\D/g, ''), 10) || 1);
   const activeSavingsPct = parseInt(savingsInput, 10) || budgetRule.savingsPct;
   const periodCalc = calculatePeriodBudget(
@@ -120,11 +127,11 @@ export default function BudgetScreen() {
         visible: true,
         type: 'error',
         title: 'Nominal Kosong',
-        message: 'Masukkan nominal dana yang diterima (misal 100000 atau 500000).',
+        message: 'Masukkan nominal dana yang diterima (misal 100.000 atau 500.000).',
       });
       return;
     }
-    setLimitInput(String(periodCalc.monthlyEquivalent));
+    setLimitInput(formatNumberInput(String(periodCalc.monthlyEquivalent)));
     updateBudgetRule({
       monthlyBudgetLimit: periodCalc.monthlyEquivalent,
       monthlySavingsTarget: periodCalc.monthlySavings,
@@ -158,8 +165,8 @@ export default function BudgetScreen() {
               style={[styles.input, { marginBottom: 10 }]}
               keyboardType="numeric"
               value={periodAmount}
-              onChangeText={(t) => setPeriodAmount(t.replace(/\D/g, ''))}
-              placeholder="Contoh: 500000"
+              onChangeText={(t) => setPeriodAmount(formatNumberInput(t))}
+              placeholder="Contoh: 500.000"
               placeholderTextColor="#94A3B8"
             />
 
@@ -268,8 +275,8 @@ export default function BudgetScreen() {
               style={styles.input}
               keyboardType="numeric"
               value={limitInput}
-              onChangeText={setLimitInput}
-              placeholder="3500000"
+              onChangeText={(t) => setLimitInput(formatNumberInput(t))}
+              placeholder="3.500.000"
             />
             <ScalePressable style={styles.saveBtn} onPress={handleSaveCustom}>
               <Text style={styles.saveBtnText}>Terapkan</Text>

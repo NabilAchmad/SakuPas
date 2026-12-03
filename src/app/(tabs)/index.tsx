@@ -2,7 +2,9 @@ import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -22,7 +24,13 @@ import { LocationExpenseCard } from '../../components/LocationExpenseCard';
 import { NotificationAccessCard } from '../../components/NotificationAccessCard';
 import { useFinance } from '../../store/FinanceContext';
 import { THEME } from '../../theme/colors';
-import { computeDailyGoalPlan, formatCompactIDR, formatIDR } from '../../utils/financeEngine';
+import {
+  computeDailyGoalPlan,
+  formatCompactIDR,
+  formatIDR,
+  formatNumberInput,
+  parseNumberInput,
+} from '../../utils/financeEngine';
 
 export default function DashboardScreen() {
   const {
@@ -94,7 +102,7 @@ export default function DashboardScreen() {
               <ScalePressable
                 style={styles.heroActionBtn}
                 onPress={() => {
-                  setBalanceInput(String(totalBalance));
+                  setBalanceInput(totalBalance > 0 ? formatNumberInput(String(totalBalance)) : '');
                   setEditModalVisible(true);
                 }}
               >
@@ -309,7 +317,10 @@ export default function DashboardScreen() {
 
       {/* Modal Atur Total Saldo */}
       <Modal visible={editModalVisible} transparent animationType="fade">
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={styles.modalBox}>
             <Text style={styles.cardTitle}>Atur Total Saldo</Text>
             <Text style={styles.cardSub}>Masukkan total saldo gabungan kamu saat ini:</Text>
@@ -319,7 +330,7 @@ export default function DashboardScreen() {
                 style={styles.amountInput}
                 keyboardType="numeric"
                 value={balanceInput}
-                onChangeText={setBalanceInput}
+                onChangeText={(t) => setBalanceInput(formatNumberInput(t))}
                 placeholder="0"
                 autoFocus
               />
@@ -334,8 +345,7 @@ export default function DashboardScreen() {
               <Pressable
                 style={[styles.modalBtn, { backgroundColor: THEME.primary }]}
                 onPress={() => {
-                  const val = parseInt(balanceInput.replace(/\D/g, ''), 10) || 0;
-                  setTotalBalance(val);
+                  setTotalBalance(parseNumberInput(balanceInput));
                   setEditModalVisible(false);
                 }}
               >
@@ -343,7 +353,7 @@ export default function DashboardScreen() {
               </Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );

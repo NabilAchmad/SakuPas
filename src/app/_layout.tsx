@@ -1,7 +1,7 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Image, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { UpdateChecker } from '../components/UpdateChecker';
 import { FinanceProvider, useFinance } from '../store/FinanceContext';
@@ -14,6 +14,7 @@ function BrandedSplashGate({ children }: { children: React.ReactNode }) {
 
   const fade = useRef(new Animated.Value(1)).current;
   const logoScale = useRef(new Animated.Value(0.88)).current;
+  const coinSpin = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     Animated.spring(logoScale, {
@@ -23,9 +24,22 @@ function BrandedSplashGate({ children }: { children: React.ReactNode }) {
       useNativeDriver: true,
     }).start();
 
-    const timer = setTimeout(() => setMinDelayDone(true), 850);
-    return () => clearTimeout(timer);
-  }, [logoScale]);
+    const spinLoop = Animated.loop(
+      Animated.timing(coinSpin, {
+        toValue: 1,
+        duration: 1100,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: true,
+      })
+    );
+    spinLoop.start();
+
+    const timer = setTimeout(() => setMinDelayDone(true), 1000);
+    return () => {
+      clearTimeout(timer);
+      spinLoop.stop();
+    };
+  }, [logoScale, coinSpin]);
 
   useEffect(() => {
     if (isHydrated && minDelayDone && !removed) {
@@ -36,6 +50,11 @@ function BrandedSplashGate({ children }: { children: React.ReactNode }) {
       }).start(() => setRemoved(true));
     }
   }, [isHydrated, minDelayDone, removed, fade]);
+
+  const rotateY = coinSpin.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
 
   return (
     <View style={{ flex: 1 }}>
@@ -50,6 +69,23 @@ function BrandedSplashGate({ children }: { children: React.ReactNode }) {
             />
             <Text style={styles.splashTitle}>SakuPas</Text>
             <Text style={styles.splashTagline}>Atur Saldo & Budget Harian</Text>
+
+            {/* Spinning Money Coin Loader */}
+            <View style={styles.loaderWrap}>
+              <Animated.View
+                style={[
+                  styles.coinOuter,
+                  {
+                    transform: [{ perspective: 600 }, { rotateY }],
+                  },
+                ]}
+              >
+                <View style={styles.coinInner}>
+                  <Text style={styles.coinText}>Rp</Text>
+                </View>
+              </Animated.View>
+              <Text style={styles.loadingLabel}>Menyiapkan data keuangan...</Text>
+            </View>
           </Animated.View>
         </Animated.View>
       )}
@@ -101,5 +137,44 @@ const styles = StyleSheet.create({
     color: THEME.textMuted,
     marginTop: 4,
     fontWeight: '500',
+  },
+  loaderWrap: {
+    marginTop: 28,
+    alignItems: 'center',
+    gap: 10,
+  },
+  coinOuter: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#F59E0B',
+    borderWidth: 3,
+    borderColor: '#FDE68A',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#D97706',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 4,
+  },
+  coinInner: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1.5,
+    borderColor: '#FEF3C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coinText: {
+    color: '#FFFFFF',
+    fontWeight: '900',
+    fontSize: 13,
+  },
+  loadingLabel: {
+    fontSize: 11,
+    color: THEME.textMuted,
+    fontWeight: '600',
   },
 });

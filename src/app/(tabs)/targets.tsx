@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import {
+  KeyboardAvoidingView,
   LayoutAnimation,
   Modal,
   Platform,
@@ -27,6 +28,8 @@ import {
   computeDailyGoalPlan,
   formatCompactIDR,
   formatIDR,
+  formatNumberInput,
+  parseNumberInput,
   simulateGoalMonths,
 } from '../../utils/financeEngine';
 
@@ -89,11 +92,11 @@ export default function TargetsScreen() {
   };
 
   const handleAddGoal = () => {
-    const target = parseInt(newGoalTarget.replace(/\D/g, ''), 10);
+    const target = parseNumberInput(newGoalTarget);
     const dur = Math.max(1, parseInt(newGoalDuration.replace(/\D/g, ''), 10) || 1);
     const targetDays = newGoalUnit === 'month' ? dur * 30 : dur;
 
-    if (!newGoalName.trim() || Number.isNaN(target) || target <= 0) {
+    if (!newGoalName.trim() || target <= 0) {
       setFeedback({
         visible: true,
         type: 'error',
@@ -147,7 +150,7 @@ export default function TargetsScreen() {
     });
   };
 
-  const previewTargetNum = parseInt(newGoalTarget.replace(/\D/g, ''), 10) || 0;
+  const previewTargetNum = parseNumberInput(newGoalTarget);
   const previewDurNum = Math.max(1, parseInt(newGoalDuration.replace(/\D/g, ''), 10) || 1);
   const previewDays = newGoalUnit === 'month' ? previewDurNum * 30 : previewDurNum;
   const previewDailyMin = previewTargetNum > 0 ? Math.ceil(previewTargetNum / previewDays) : 0;
@@ -288,8 +291,8 @@ export default function TargetsScreen() {
               <TextInput
                 style={styles.amountInput}
                 keyboardType="numeric"
-                value={String(monthlySim)}
-                onChangeText={(t) => setMonthlySim(parseInt(t.replace(/\D/g, ''), 10) || 0)}
+                value={monthlySim > 0 ? formatNumberInput(String(monthlySim)) : ''}
+                onChangeText={(t) => setMonthlySim(parseNumberInput(t))}
               />
             </View>
 
@@ -405,7 +408,10 @@ export default function TargetsScreen() {
 
       {/* Modal Tambah Target */}
       <Modal visible={modalVisible} transparent animationType="slide">
-        <View style={styles.modalOverlay}>
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.cardTitle}>Buat Target Tabungan</Text>
@@ -424,10 +430,10 @@ export default function TargetsScreen() {
             <TextInput
               style={styles.modalInput}
               keyboardType="numeric"
-              placeholder="Harga / Nominal target (misal: 1000000)"
+              placeholder="Harga / Nominal target (misal: 1.000.000)"
               placeholderTextColor="#94A3B8"
               value={newGoalTarget}
-              onChangeText={(t) => setNewGoalTarget(t.replace(/\D/g, ''))}
+              onChangeText={(t) => setNewGoalTarget(formatNumberInput(t))}
             />
 
             <Text style={styles.fieldLabel}>Target tercapai dalam:</Text>
@@ -481,7 +487,7 @@ export default function TargetsScreen() {
               <Text style={styles.modalSaveText}>Simpan Target</Text>
             </ScalePressable>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
 
       <FeedbackModal
