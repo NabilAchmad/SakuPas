@@ -36,7 +36,8 @@ jobs:
 
       - name: Build Release APK
         working-directory: android
-        run: ./gradlew assembleRelease
+        run: |
+          ./gradlew assembleRelease --no-daemon || (sleep 5 && ./gradlew assembleRelease --no-daemon)
 
       - name: Sign & Verify APK
         run: |
