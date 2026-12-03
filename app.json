@@ -1,8 +1,8 @@
 {
   "expo": {
     "name": "SakuPas",
-    "slug": "GILA",
-    "scheme": "gila",
+    "slug": "sakupas",
+    "scheme": "sakupas",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
