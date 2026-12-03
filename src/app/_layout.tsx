@@ -105,6 +105,7 @@ export default function RootLayout() {
         <BrandedSplashGate>
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="history" />
           </Stack>
           <UpdateChecker />
         </BrandedSplashGate>

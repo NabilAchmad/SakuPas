@@ -1,4 +1,5 @@
 import { Feather } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
@@ -13,15 +14,15 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ScalePressable } from '../../components/AnimatedViews';
-import { AppHeader } from '../../components/AppHeader';
-import { FeedbackModal, FeedbackState } from '../../components/FeedbackModal';
-import { useFinance } from '../../store/FinanceContext';
-import { THEME } from '../../theme/colors';
-import { Transaction } from '../../types/finance';
-import { formatIDR } from '../../utils/financeEngine';
+import { ScalePressable } from '../components/AnimatedViews';
+import { AppHeader } from '../components/AppHeader';
+import { FeedbackModal, FeedbackState } from '../components/FeedbackModal';
+import { useFinance } from '../store/FinanceContext';
+import { THEME } from '../theme/colors';
+import { Transaction } from '../types/finance';
+import { formatIDR } from '../utils/financeEngine';
 
-export default function HistoryScreen() {
+export default function AllActivityScreen() {
   const { transactions, categories, deleteTransaction, clearAllData } = useFinance();
   const [filterType, setFilterType] = useState<'all' | 'expense' | 'income'>('all');
 
@@ -48,7 +49,7 @@ export default function HistoryScreen() {
         visible: true,
         type: 'error',
         title: 'Alasan Wajib Diisi',
-        message: 'Masukkan alasan kenapa catatan transaksi ini dihapus.',
+        message: 'Masukkan alasan kenapa ingin menghapus aktivitas ini.',
       });
       return;
     }
@@ -58,15 +59,15 @@ export default function HistoryScreen() {
     setFeedback({
       visible: true,
       type: 'success',
-      title: 'Transaksi Dihapus',
-      message: 'Catatan transaksi dihapus dan total saldo telah disesuaikan.',
+      title: 'Aktivitas Dihapus',
+      message: 'Catatan aktivitas dihapus dan total saldo telah disesuaikan.',
     });
   };
 
   const confirmReset = () => {
     Alert.alert(
       'Hapus Semua Data?',
-      'Total saldo, riwayat transaksi, dan target akan dikosongkan ke Rp 0.',
+      'Total saldo, riwayat aktivitas, dan target akan dikosongkan ke Rp 0.',
       [
         { text: 'Batal', style: 'cancel' },
         { text: 'Hapus Semua', style: 'destructive', onPress: clearAllData },
@@ -75,15 +76,20 @@ export default function HistoryScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       <AppHeader
-        title="Riwayat Transaksi"
-        subtitle={`${filtered.length} transaksi tercatat`}
+        title="Semua Aktivitas"
+        subtitle={`${filtered.length} aktivitas tercatat`}
         rightSlot={
-          <Pressable style={styles.resetBtn} onPress={confirmReset}>
-            <Feather name="trash-2" size={14} color={THEME.error} />
-            <Text style={[styles.resetText, { color: THEME.error }]}>Kosongkan</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+            <Pressable style={styles.resetBtn} onPress={confirmReset}>
+              <Feather name="trash" size={13} color={THEME.error} />
+              <Text style={[styles.resetText, { color: THEME.error }]}>Kosongkan</Text>
+            </Pressable>
+            <Pressable style={styles.backBtn} onPress={() => router.back()} hitSlop={8}>
+              <Feather name="arrow-left" size={16} color={THEME.text} />
+            </Pressable>
+          </View>
         }
       />
 
@@ -111,7 +117,7 @@ export default function HistoryScreen() {
         ListEmptyComponent={
           <View style={styles.emptyBox}>
             <Feather name="inbox" size={32} color="#CBD5E1" />
-            <Text style={styles.emptyText}>Belum ada transaksi tercatat.</Text>
+            <Text style={styles.emptyText}>Belum ada aktivitas tercatat.</Text>
           </View>
         }
         renderItem={({ item }) => {
@@ -123,13 +129,7 @@ export default function HistoryScreen() {
           });
 
           return (
-            <Pressable
-              style={styles.txCard}
-              onLongPress={() => {
-                setDeletingTx(item);
-                setDeleteReason('');
-              }}
-            >
+            <View style={styles.txCard}>
               <View
                 style={[
                   styles.txIcon,
@@ -164,7 +164,7 @@ export default function HistoryScreen() {
                   {item.source === 'ocr' ? ' · Scan Struk' : ''}
                 </Text>
               </View>
-              <View style={{ alignItems: 'flex-end', gap: 4 }}>
+              <View style={{ alignItems: 'flex-end', gap: 6 }}>
                 <Text
                   style={[
                     styles.txAmount,
@@ -174,22 +174,23 @@ export default function HistoryScreen() {
                   {isIncome ? '+' : '-'}
                   {formatIDR(item.amount)}
                 </Text>
-                <Pressable
+                <ScalePressable
+                  style={styles.deletePillBtn}
                   onPress={() => {
                     setDeletingTx(item);
                     setDeleteReason('');
                   }}
-                  hitSlop={8}
                 >
-                  <Feather name="trash-2" size={14} color="#94A3B8" />
-                </Pressable>
+                  <Feather name="trash-2" size={12} color={THEME.error} />
+                  <Text style={styles.deletePillText}>Hapus</Text>
+                </ScalePressable>
               </View>
-            </Pressable>
+            </View>
           );
         }}
       />
 
-      {/* Modal Hapus Transaksi dengan Alasan (alasan tidak disimpan ke riwayat) */}
+      {/* Modal Hapus Aktivitas dengan Alasan (tidak disimpan ke riwayat) */}
       <Modal visible={deletingTx !== null} transparent animationType="slide">
         <KeyboardAvoidingView
           style={styles.modalOverlay}
@@ -197,7 +198,7 @@ export default function HistoryScreen() {
         >
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Hapus Catatan Transaksi</Text>
+              <Text style={styles.modalTitle}>Hapus Aktivitas</Text>
               <Pressable onPress={() => setDeletingTx(null)}>
                 <Feather name="x" size={20} color={THEME.textMuted} />
               </Pressable>
@@ -209,14 +210,14 @@ export default function HistoryScreen() {
             )}
             <TextInput
               style={styles.reasonInput}
-              placeholder="Alasan dihapus (misal: Salah nominal / duplikat)"
+              placeholder="Alasan ingin menghapus aktivitas ini..."
               placeholderTextColor="#94A3B8"
               value={deleteReason}
               onChangeText={setDeleteReason}
               autoFocus
             />
             <ScalePressable style={styles.deleteConfirmBtn} onPress={handleConfirmDelete}>
-              <Text style={styles.deleteConfirmText}>Hapus Transaksi</Text>
+              <Text style={styles.deleteConfirmText}>Hapus Aktivitas</Text>
             </ScalePressable>
           </View>
         </KeyboardAvoidingView>
@@ -235,10 +236,20 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: THEME.background,
   },
+  backBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: THEME.background,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   resetBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
@@ -320,6 +331,20 @@ const styles = StyleSheet.create({
   txAmount: {
     fontSize: 13,
     fontWeight: '800',
+  },
+  deletePillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: THEME.errorBg,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  deletePillText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.error,
   },
   modalOverlay: {
     flex: 1,

@@ -262,7 +262,7 @@ export default function DashboardScreen() {
           <View style={styles.card}>
             <View style={styles.cardTopRow}>
               <Text style={styles.cardTitle}>Aktivitas Terbaru</Text>
-              <Pressable onPress={() => router.push('/(tabs)/history')}>
+              <Pressable onPress={() => router.push('/history')}>
                 <Text style={styles.linkText}>Semua</Text>
               </Pressable>
             </View>
