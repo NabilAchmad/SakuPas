@@ -1,7 +1,6 @@
 import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import {
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -11,7 +10,13 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  AnimatedProgressBar,
+  FadeSlideIn,
+  ScalePressable,
+} from '../../components/AnimatedViews';
 import { AppHeader } from '../../components/AppHeader';
+import { FeedbackModal, FeedbackState } from '../../components/FeedbackModal';
 import { useFinance } from '../../store/FinanceContext';
 import { THEME } from '../../theme/colors';
 import { formatCompactIDR, formatIDR, simulateGoalMonths } from '../../utils/financeEngine';
@@ -19,15 +24,21 @@ import { formatCompactIDR, formatIDR, simulateGoalMonths } from '../../utils/fin
 const SIM_PRESETS = [500000, 1000000, 2000000, 4000000];
 
 export default function TargetsScreen() {
-  const { goals, addGoal, contributeGoal, wallets, analytics } = useFinance();
+  const { goals, addGoal, contributeGoal, analytics, budgetRule, updateBudgetRule } = useFinance();
 
   const [monthlySim, setMonthlySim] = useState(
-    Math.max(500000, analytics.netCashflow > 0 ? analytics.netCashflow : 1500000)
+    budgetRule.monthlySavingsTarget ??
+      Math.max(500000, analytics.netCashflow > 0 ? analytics.netCashflow : 1000000)
   );
-  const [selectedWallet, setSelectedWallet] = useState(wallets[0]?.id ?? 'bank');
   const [modalVisible, setModalVisible] = useState(false);
   const [newGoalName, setNewGoalName] = useState('');
   const [newGoalTarget, setNewGoalTarget] = useState('');
+  const [feedback, setFeedback] = useState<FeedbackState>({
+    visible: false,
+    type: 'success',
+    title: '',
+    message: '',
+  });
 
   const primaryGoal = goals[0];
   const otherGoals = goals.slice(1);
@@ -44,31 +55,55 @@ export default function TargetsScreen() {
   const handleAddGoal = () => {
     const target = parseInt(newGoalTarget.replace(/\D/g, ''), 10);
     if (!newGoalName.trim() || Number.isNaN(target) || target <= 0) {
-      Alert.alert('Data Belum Lengkap', 'Isi nama target dan nominal target tabungan.');
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Data Belum Lengkap',
+        message: 'Isi nama target dan nominal target tabungan.',
+      });
       return;
     }
     addGoal(newGoalName, target, 0);
     setNewGoalName('');
     setNewGoalTarget('');
     setModalVisible(false);
+    setFeedback({
+      visible: true,
+      type: 'success',
+      title: 'Target Ditambahkan',
+      message: `Target "${newGoalName.trim()}" (${formatIDR(target)}) siap dipantau.`,
+    });
+  };
+
+  const handleApplySavingsTarget = () => {
+    updateBudgetRule({ monthlySavingsTarget: monthlySim });
+    setFeedback({
+      visible: true,
+      type: 'success',
+      title: 'Rencana Nabung Aktif',
+      message: `${formatIDR(monthlySim)}/bln disisihkan. Batas Safe-to-Spend harian di Beranda otomatis menyesuaikan.`,
+    });
   };
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <AppHeader
         title="Target & Cashflow"
-        subtitle="Simulasi otomatis pencapaian tabungan"
-        rightSlot={
-          <Pressable style={styles.addPill} onPress={() => setModalVisible(true)}>
-            <Feather name="plus" size={15} color="#FFFFFF" />
-            <Text style={styles.addPillText}>Tambah</Text>
-          </Pressable>
-        }
+        subtitle="Simulasi pencapaian tabungan"
       />
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
-
         {/* Primary Goal Card */}
-        {primaryGoal && (() => {
+        {!primaryGoal ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Belum Ada Target Tabungan</Text>
+            <Text style={styles.cardSub}>
+              Buat target pertamamu (misal Dana Darurat atau Beli Gadget) untuk melihat simulasi pencapaiannya.
+            </Text>
+            <Pressable style={styles.modalSaveBtn} onPress={() => setModalVisible(true)}>
+              <Text style={styles.modalSaveText}>+ Buat Target Pertama</Text>
+            </Pressable>
+          </View>
+        ) : (() => {
           const sim = simulateGoalMonths(
             primaryGoal.targetAmount,
             primaryGoal.currentAmount,
@@ -79,38 +114,42 @@ export default function TargetsScreen() {
             Math.round((primaryGoal.currentAmount / primaryGoal.targetAmount) * 100)
           );
           return (
-            <View style={styles.heroGoalCard}>
-              <View style={styles.goalTop}>
-                <Text style={styles.heroGoalTitle}>{primaryGoal.name}</Text>
-                <View style={styles.pctBadge}>
-                  <Text style={styles.pctBadgeText}>{pct}% tercapai</Text>
+            <FadeSlideIn delay={0}>
+              <View style={styles.heroGoalCard}>
+                <View style={styles.goalTop}>
+                  <Text style={styles.heroGoalTitle}>{primaryGoal.name}</Text>
+                  <View style={styles.pctBadge}>
+                    <Text style={styles.pctBadgeText}>{pct}% tercapai</Text>
+                  </View>
+                </View>
+
+                <Text style={styles.heroGoalAmount}>{formatIDR(primaryGoal.currentAmount)}</Text>
+                <Text style={styles.heroGoalTarget}>
+                  Target {formatIDR(primaryGoal.targetAmount)} • Kurang{' '}
+                  {formatCompactIDR(sim.remaining)} lagi
+                </Text>
+
+                <AnimatedProgressBar
+                  percentage={pct}
+                  color={THEME.onPrimaryContainer}
+                  trackColor="rgba(255,255,255,0.2)"
+                />
+
+                <View style={styles.heroGoalFoot}>
+                  <Text style={styles.heroEst}>
+                    Estimasi: {sim.monthsNeeded !== null ? `${sim.monthsNeeded} bulan` : '-'}
+                  </Text>
+                  {sim.remaining > 0 && (
+                    <ScalePressable
+                      style={styles.quickDepositBtn}
+                      onPress={() => contributeGoal(primaryGoal.id, 100000)}
+                    >
+                      <Text style={styles.quickDepositText}>+ Setor Rp100rb</Text>
+                    </ScalePressable>
+                  )}
                 </View>
               </View>
-
-              <Text style={styles.heroGoalAmount}>{formatIDR(primaryGoal.currentAmount)}</Text>
-              <Text style={styles.heroGoalTarget}>
-                Target {formatIDR(primaryGoal.targetAmount)} • Kurang{' '}
-                {formatCompactIDR(sim.remaining)} lagi
-              </Text>
-
-              <View style={styles.heroProgressBg}>
-                <View style={[styles.heroProgressFill, { width: `${pct}%` }]} />
-              </View>
-
-              <View style={styles.heroGoalFoot}>
-                <Text style={styles.heroEst}>
-                  Estimasi: {sim.monthsNeeded !== null ? `${sim.monthsNeeded} bulan` : '-'}
-                </Text>
-                {sim.remaining > 0 && (
-                  <Pressable
-                    style={styles.quickDepositBtn}
-                    onPress={() => contributeGoal(primaryGoal.id, 100000, selectedWallet)}
-                  >
-                    <Text style={styles.quickDepositText}>+ Setor Rp100rb</Text>
-                  </Pressable>
-                )}
-              </View>
-            </View>
+            </FadeSlideIn>
           );
         })()}
 
@@ -168,70 +207,64 @@ export default function TargetsScreen() {
               </View>
             </View>
           )}
-        </View>
 
-        {/* Sumber Dompet untuk Setor Cepat */}
-        <View style={styles.card}>
-          <Text style={styles.fieldLabel}>Dompet Sumber Setoran Cepat (+Rp100rb)</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            {wallets.map((w) => {
-              const active = selectedWallet === w.id;
-              return (
-                <Pressable
-                  key={w.id}
-                  style={[
-                    styles.walletChip,
-                    active && { backgroundColor: w.color, borderColor: w.color },
-                  ]}
-                  onPress={() => setSelectedWallet(w.id)}
-                >
-                  <Text style={[styles.walletChipText, active && { color: '#FFFFFF' }]}>
-                    {w.name}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+          <ScalePressable
+            style={[styles.modalSaveBtn, { marginTop: 12 }]}
+            onPress={handleApplySavingsTarget}
+          >
+            <Text style={styles.modalSaveText}>
+              Sisihkan ke Safe-to-Spend ({formatCompactIDR(monthlySim)}/bln)
+            </Text>
+          </ScalePressable>
         </View>
 
         {/* Target Lainnya */}
-        <View style={styles.card}>
-          <Text style={[styles.cardTitle, { marginBottom: 12 }]}>Target Lainnya</Text>
-          {otherGoals.length === 0 ? (
-            <Text style={styles.emptyText}>Belum ada target tambahan.</Text>
-          ) : (
-            otherGoals.map((g) => {
-              const pct = Math.min(100, Math.round((g.currentAmount / g.targetAmount) * 100));
-              const sim = simulateGoalMonths(g.targetAmount, g.currentAmount, monthlySim);
-              return (
-                <View key={g.id} style={styles.otherGoalItem}>
-                  <View style={styles.goalTop}>
-                    <Text style={styles.otherGoalName}>{g.name}</Text>
-                    <Text style={styles.otherGoalPct}>{pct}%</Text>
-                  </View>
-                  <View style={styles.progressBg}>
-                    <View
-                      style={[
-                        styles.progressFill,
-                        { width: `${pct}%`, backgroundColor: THEME.primary },
-                      ]}
-                    />
-                  </View>
-                  <View style={styles.otherGoalFoot}>
-                    <Text style={styles.otherGoalSub}>
-                      {formatCompactIDR(g.currentAmount)} / {formatCompactIDR(g.targetAmount)}
-                    </Text>
-                    <Pressable onPress={() => contributeGoal(g.id, 100000, selectedWallet)}>
-                      <Text style={styles.depositLink}>
-                        + Setor 100rb ({sim.monthsNeeded ? `${sim.monthsNeeded} bln` : '-'})
+        {primaryGoal && (
+          <View style={styles.card}>
+            <View style={styles.otherHeaderRow}>
+              <Text style={styles.cardTitle}>Target Lainnya</Text>
+              <ScalePressable style={styles.addSmallBtn} onPress={() => setModalVisible(true)}>
+                <Feather name="plus" size={14} color={THEME.primary} />
+                <Text style={styles.addSmallText}>Tambah</Text>
+              </ScalePressable>
+            </View>
+
+            {otherGoals.length === 0 ? (
+              <Text style={styles.emptyOtherText}>Belum ada target tambahan.</Text>
+            ) : (
+              otherGoals.map((g) => {
+                const pct = Math.min(100, Math.round((g.currentAmount / g.targetAmount) * 100));
+                const sim = simulateGoalMonths(g.targetAmount, g.currentAmount, monthlySim);
+                return (
+                  <View key={g.id} style={styles.otherGoalItem}>
+                    <View style={styles.goalTop}>
+                      <Text style={styles.otherGoalName}>{g.name}</Text>
+                      <Text style={styles.otherGoalPct}>{pct}%</Text>
+                    </View>
+                    <View style={styles.progressBg}>
+                      <View
+                        style={[
+                          styles.progressFill,
+                          { width: `${pct}%`, backgroundColor: THEME.primary },
+                        ]}
+                      />
+                    </View>
+                    <View style={styles.otherGoalFoot}>
+                      <Text style={styles.otherGoalSub}>
+                        {formatCompactIDR(g.currentAmount)} / {formatCompactIDR(g.targetAmount)}
                       </Text>
-                    </Pressable>
+                      <Pressable onPress={() => contributeGoal(g.id, 100000)}>
+                        <Text style={styles.depositLink}>
+                          + Setor 100rb ({sim.monthsNeeded ? `${sim.monthsNeeded} bln` : '-'})
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
-                </View>
-              );
-            })
-          )}
-        </View>
+                );
+              })
+            )}
+          </View>
+        )}
       </ScrollView>
 
       {/* Modal Tambah Target */}
@@ -263,6 +296,11 @@ export default function TargetsScreen() {
           </View>
         </View>
       </Modal>
+
+      <FeedbackModal
+        state={feedback}
+        onClose={() => setFeedback((prev) => ({ ...prev, visible: false }))}
+      />
     </SafeAreaView>
   );
 }
@@ -275,22 +313,6 @@ const styles = StyleSheet.create({
   container: {
     padding: 16,
     paddingBottom: 28,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: THEME.text,
-  },
-  subtitle: {
-    fontSize: 12,
-    color: THEME.textMuted,
-    marginTop: 2,
   },
   addPill: {
     flexDirection: 'row',
@@ -479,24 +501,31 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: THEME.successText,
   },
-  walletChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+  otherHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  addSmallBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#E6F4F1',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
     borderRadius: 999,
-    borderWidth: 1,
-    borderColor: THEME.border,
-    marginRight: 8,
   },
-  walletChipText: {
+  addSmallText: {
     fontSize: 12,
-    fontWeight: '600',
-    color: THEME.text,
+    fontWeight: '700',
+    color: THEME.primary,
   },
-  emptyText: {
+  emptyOtherText: {
     fontSize: 12,
     color: THEME.textMuted,
     textAlign: 'center',
-    paddingVertical: 10,
+    paddingVertical: 8,
   },
   otherGoalItem: {
     backgroundColor: THEME.background,

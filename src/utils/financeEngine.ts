@@ -1,56 +1,14 @@
-import { BudgetBucket, BudgetRule, Category, Transaction, Wallet } from '../types/finance';
-
-export const DEFAULT_WALLETS: Wallet[] = [
-  {
-    id: 'shopeepay',
-    name: 'ShopeePay',
-    type: 'ewallet',
-    balance: 450000,
-    color: '#EE4D2D',
-    accentColor: '#FFF1EE',
-    icon: 'shopping-bag',
-  },
-  {
-    id: 'dana',
-    name: 'DANA',
-    type: 'ewallet',
-    balance: 620000,
-    color: '#118EEA',
-    accentColor: '#EAF5FE',
-    icon: 'smartphone',
-  },
-  {
-    id: 'bank',
-    name: 'Rekening Bank',
-    type: 'bank',
-    balance: 3250000,
-    color: '#0F766E',
-    accentColor: '#ECFDF5',
-    icon: 'credit-card',
-  },
-  {
-    id: 'cash',
-    name: 'Tunai',
-    type: 'cash',
-    balance: 180000,
-    color: '#D97706',
-    accentColor: '#FEF3C7',
-    icon: 'dollar-sign',
-  },
-];
+import { BudgetBucket, BudgetRule, Category, Transaction } from '../types/finance';
 
 export const DEFAULT_CATEGORIES: Category[] = [
-  { id: 'food', label: 'Makan & Minum', icon: 'coffee', bucket: 'needs', defaultType: 'expense' },
-  { id: 'transport', label: 'Transportasi', icon: 'navigation', bucket: 'needs', defaultType: 'expense' },
-  { id: 'bills', label: 'Tagihan & Pulsa', icon: 'zap', bucket: 'needs', defaultType: 'expense' },
-  { id: 'groceries', label: 'Belanja Harian', icon: 'shopping-cart', bucket: 'needs', defaultType: 'expense' },
-  { id: 'snack', label: 'Jajan & Kopi', icon: 'smile', bucket: 'wants', defaultType: 'expense' },
-  { id: 'entertainment', label: 'Hiburan & Game', icon: 'film', bucket: 'wants', defaultType: 'expense' },
-  { id: 'shopping', label: 'Belanja Online', icon: 'package', bucket: 'wants', defaultType: 'expense' },
-  { id: 'saving_tx', label: 'Tabungan / Invest', icon: 'trending-up', bucket: 'savings', defaultType: 'expense' },
-  { id: 'salary', label: 'Gaji / Pemasukan', icon: 'briefcase', bucket: 'savings', defaultType: 'income' },
-  { id: 'freelance', label: 'Bonus / Side Job', icon: 'award', bucket: 'savings', defaultType: 'income' },
-  { id: 'transfer', label: 'Transfer / Top-Up', icon: 'repeat', bucket: 'needs', defaultType: 'expense' },
+  { id: 'food', label: 'Makan & Kopi', icon: 'coffee', bucket: 'needs', defaultType: 'expense' },
+  { id: 'transport', label: 'Transport', icon: 'navigation', bucket: 'needs', defaultType: 'expense' },
+  { id: 'bills', label: 'Tagihan', icon: 'zap', bucket: 'needs', defaultType: 'expense' },
+  { id: 'shopping', label: 'Belanja', icon: 'shopping-bag', bucket: 'wants', defaultType: 'expense' },
+  { id: 'entertainment', label: 'Hiburan', icon: 'film', bucket: 'wants', defaultType: 'expense' },
+  { id: 'saving_tx', label: 'Tabungan', icon: 'trending-up', bucket: 'savings', defaultType: 'expense' },
+  { id: 'salary', label: 'Gaji / Masuk', icon: 'briefcase', bucket: 'savings', defaultType: 'income' },
+  { id: 'freelance', label: 'Bonus', icon: 'award', bucket: 'savings', defaultType: 'income' },
 ];
 
 export const DEFAULT_BUDGET_RULE: BudgetRule = {
@@ -96,7 +54,6 @@ export function evaluateCalcExpression(expr: string): number {
   const tokens = normalized.match(/(\d+(?:\.\d+)?|[+\-*/])/g);
   if (!tokens || tokens.length === 0) return 0;
 
-  // First pass: * and /
   const stack: (number | string)[] = [];
   let i = 0;
   while (i < tokens.length) {
@@ -119,7 +76,6 @@ export function evaluateCalcExpression(expr: string): number {
     }
   }
 
-  // Second pass: + and -
   let result = Number(stack[0] ?? 0);
   if (Number.isNaN(result)) result = 0;
   for (let j = 1; j < stack.length; j += 2) {
@@ -167,16 +123,15 @@ const BUCKET_LABELS: Record<BudgetBucket, string> = {
   savings: 'Tabungan (Savings)',
 };
 
-const TOP_CATEGORY_COLORS = ['#EE4D2D', '#118EEA', '#0F766E', '#D97706'];
+const TOP_CATEGORY_COLORS = ['#005C55', '#118EEA', '#D97706'];
 
 export function computeMonthlyAnalytics(
-  wallets: Wallet[],
+  totalBalance: number,
   transactions: Transaction[],
   categories: Category[],
   budgetRule: BudgetRule,
   now: Date = new Date()
 ): MonthlyAnalytics {
-  const totalBalance = wallets.reduce((sum, w) => sum + w.balance, 0);
   const year = now.getFullYear();
   const month = now.getMonth();
   const todayDate = now.getDate();
@@ -201,15 +156,11 @@ export function computeMonthlyAnalytics(
     const d = new Date(tx.dateISO);
     if (d.getFullYear() !== year || d.getMonth() !== month) continue;
 
-    // Transfers move money between wallets; they do not count as income or expense
-    if (tx.type === 'transfer') continue;
-
     if (tx.type === 'income') {
       monthlyIncome += tx.amount;
       continue;
     }
 
-    // Expense
     monthlyExpense += tx.amount;
     if (d.getDate() === todayDate) {
       spentToday += tx.amount;
@@ -225,8 +176,9 @@ export function computeMonthlyAnalytics(
   const netCashflow = monthlyIncome - monthlyExpense;
   const activeBudgetLimit =
     budgetRule.monthlyBudgetLimit > 0 ? budgetRule.monthlyBudgetLimit : Math.max(monthlyIncome, 1);
+  const reservedSavings = budgetRule.monthlySavingsTarget ?? 0;
 
-  const remainingBudget = activeBudgetLimit - monthlyExpense;
+  const remainingBudget = activeBudgetLimit - monthlyExpense - reservedSavings;
   const safeToSpendToday = Math.max(0, Math.round(remainingBudget / remainingDaysInMonth));
 
   const makeBucketStatus = (bucket: BudgetBucket, pct: number) => {

@@ -6,135 +6,60 @@ import {
   SavingsGoal,
   Transaction,
   TransactionType,
-  Wallet,
 } from '../types/finance';
 import {
   DEFAULT_BUDGET_RULE,
   DEFAULT_CATEGORIES,
-  DEFAULT_WALLETS,
   MonthlyAnalytics,
   computeMonthlyAnalytics,
 } from '../utils/financeEngine';
 
-const STORAGE_KEY = '@gila_finance_v1';
+const STORAGE_KEY = '@sakupas_unified_v1';
 
 interface PersistedState {
-  wallets: Wallet[];
+  totalBalance: number;
   transactions: Transaction[];
   budgetRule: BudgetRule;
   goals: SavingsGoal[];
-}
-
-const INITIAL_GOALS: SavingsGoal[] = [
-  {
-    id: 'goal-1',
-    name: 'Dana Darurat (3x Pengeluaran)',
-    targetAmount: 10000000,
-    currentAmount: 3250000,
-  },
-  {
-    id: 'goal-2',
-    name: 'Upgrade HP / Laptop',
-    targetAmount: 6500000,
-    currentAmount: 1400000,
-  },
-];
-
-function createSeedTransactions(): Transaction[] {
-  const now = new Date();
-  const daysAgo = (d: number) => {
-    const dt = new Date(now);
-    dt.setDate(dt.getDate() - d);
-    return dt.toISOString();
-  };
-  return [
-    {
-      id: 'tx-seed-1',
-      type: 'income',
-      amount: 4500000,
-      walletId: 'bank',
-      categoryId: 'salary',
-      note: 'Gaji Bulanan',
-      dateISO: daysAgo(5),
-      source: 'manual',
-    },
-    {
-      id: 'tx-seed-2',
-      type: 'transfer',
-      amount: 300000,
-      walletId: 'bank',
-      toWalletId: 'shopeepay',
-      categoryId: 'transfer',
-      note: 'Top-Up ShopeePay dari Bank',
-      dateISO: daysAgo(4),
-      source: 'manual',
-    },
-    {
-      id: 'tx-seed-3',
-      type: 'expense',
-      amount: 38500,
-      walletId: 'shopeepay',
-      categoryId: 'snack',
-      note: 'Kopi Kenangan',
-      dateISO: daysAgo(2),
-      source: 'ocr',
-    },
-    {
-      id: 'tx-seed-4',
-      type: 'expense',
-      amount: 24000,
-      walletId: 'dana',
-      categoryId: 'food',
-      note: 'Makan Siang Warung',
-      dateISO: daysAgo(1),
-      source: 'manual',
-    },
-    {
-      id: 'tx-seed-5',
-      type: 'expense',
-      amount: 55000,
-      walletId: 'dana',
-      categoryId: 'bills',
-      note: 'Paket Data Bulanan',
-      dateISO: daysAgo(0),
-      source: 'manual',
-    },
-  ];
+  notifAccessConfirmed: boolean;
 }
 
 interface AddTransactionInput {
   type: TransactionType;
   amount: number;
-  walletId: string;
-  toWalletId?: string;
   categoryId: string;
   note: string;
-  source?: 'manual' | 'ocr';
+  source?: 'manual' | 'ocr' | 'notif';
+  ewalletLabel?: string;
 }
 
 interface FinanceContextValue {
-  wallets: Wallet[];
+  totalBalance: number;
   transactions: Transaction[];
   categories: Category[];
   budgetRule: BudgetRule;
   goals: SavingsGoal[];
   analytics: MonthlyAnalytics;
   isHydrated: boolean;
+  notifAccessConfirmed: boolean;
+  setNotifAccessConfirmed: (confirmed: boolean) => void;
+  setTotalBalance: (balance: number) => void;
   addTransaction: (input: AddTransactionInput) => void;
   deleteTransaction: (id: string) => void;
   updateBudgetRule: (rule: Partial<BudgetRule>) => void;
   addGoal: (name: string, targetAmount: number, currentAmount?: number) => void;
-  contributeGoal: (goalId: string, amount: number, fromWalletId: string) => void;
-  resetDemoData: () => void;
+  contributeGoal: (goalId: string, amount: number) => void;
+  clearAllData: () => void;
 }
 
 const FinanceContext = createContext<FinanceContextValue | null>(null);
 
 export function FinanceProvider({ children }: { children: React.ReactNode }) {
-  const [wallets, setWallets] = useState<Wallet[]>(DEFAULT_WALLETS);
-  const [transactions, setTransactions] = useState<Transaction[]>(createSeedTransactions);
+  const [totalBalance, setTotalBalanceState] = useState<number>(0);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [budgetRule, setBudgetRule] = useState<BudgetRule>(DEFAULT_BUDGET_RULE);
-  const [goals, setGoals] = useState<SavingsGoal[]>(INITIAL_GOALS);
+  const [goals, setGoals] = useState<SavingsGoal[]>([]);
+  const [notifAccessConfirmed, setNotifAccessConfirmed] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
 
   useEffect(() => {
@@ -143,13 +68,16 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         const raw = await AsyncStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed: PersistedState = JSON.parse(raw);
-          if (parsed.wallets?.length) setWallets(parsed.wallets);
+          if (typeof parsed.totalBalance === 'number') setTotalBalanceState(parsed.totalBalance);
           if (Array.isArray(parsed.transactions)) setTransactions(parsed.transactions);
           if (parsed.budgetRule) setBudgetRule(parsed.budgetRule);
           if (Array.isArray(parsed.goals)) setGoals(parsed.goals);
+          if (typeof parsed.notifAccessConfirmed === 'boolean') {
+            setNotifAccessConfirmed(parsed.notifAccessConfirmed);
+          }
         }
       } catch {
-        // Fallback to seed data on storage read error
+        // Fallback to clean empty state
       } finally {
         setIsHydrated(true);
       }
@@ -158,50 +86,43 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!isHydrated) return;
-    const payload: PersistedState = { wallets, transactions, budgetRule, goals };
+    const payload: PersistedState = {
+      totalBalance,
+      transactions,
+      budgetRule,
+      goals,
+      notifAccessConfirmed,
+    };
     AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(payload)).catch(() => {});
-  }, [wallets, transactions, budgetRule, goals, isHydrated]);
+  }, [totalBalance, transactions, budgetRule, goals, notifAccessConfirmed, isHydrated]);
 
   const analytics = useMemo(
-    () => computeMonthlyAnalytics(wallets, transactions, DEFAULT_CATEGORIES, budgetRule),
-    [wallets, transactions, budgetRule]
+    () => computeMonthlyAnalytics(totalBalance, transactions, DEFAULT_CATEGORIES, budgetRule),
+    [totalBalance, transactions, budgetRule]
   );
+
+  const setTotalBalance = (balance: number) => {
+    setTotalBalanceState(Math.max(0, Math.round(balance)));
+  };
 
   const addTransaction = (input: AddTransactionInput) => {
     if (input.amount <= 0) return;
 
+    const cleanAmount = Math.round(input.amount);
     const newTx: Transaction = {
       id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: input.type,
-      amount: Math.round(input.amount),
-      walletId: input.walletId,
-      toWalletId: input.type === 'transfer' ? input.toWalletId : undefined,
+      amount: cleanAmount,
       categoryId: input.categoryId,
-      note: input.note.trim() || (input.type === 'transfer' ? 'Transfer Dompet' : 'Transaksi'),
+      note: input.note.trim() || 'Transaksi',
       dateISO: new Date().toISOString(),
       source: input.source ?? 'manual',
+      ewalletLabel: input.ewalletLabel,
     };
 
     setTransactions((prev) => [newTx, ...prev]);
-
-    setWallets((prev) =>
-      prev.map((w) => {
-        if (input.type === 'income' && w.id === input.walletId) {
-          return { ...w, balance: w.balance + newTx.amount };
-        }
-        if (input.type === 'expense' && w.id === input.walletId) {
-          return { ...w, balance: w.balance - newTx.amount };
-        }
-        if (input.type === 'transfer') {
-          if (w.id === input.walletId) {
-            return { ...w, balance: w.balance - newTx.amount };
-          }
-          if (w.id === input.toWalletId) {
-            return { ...w, balance: w.balance + newTx.amount };
-          }
-        }
-        return w;
-      })
+    setTotalBalanceState((prev) =>
+      input.type === 'income' ? prev + cleanAmount : prev - cleanAmount
     );
   };
 
@@ -210,24 +131,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     if (!target) return;
 
     setTransactions((prev) => prev.filter((t) => t.id !== id));
-    setWallets((prev) =>
-      prev.map((w) => {
-        if (target.type === 'income' && w.id === target.walletId) {
-          return { ...w, balance: w.balance - target.amount };
-        }
-        if (target.type === 'expense' && w.id === target.walletId) {
-          return { ...w, balance: w.balance + target.amount };
-        }
-        if (target.type === 'transfer') {
-          if (w.id === target.walletId) {
-            return { ...w, balance: w.balance + target.amount };
-          }
-          if (w.id === target.toWalletId) {
-            return { ...w, balance: w.balance - target.amount };
-          }
-        }
-        return w;
-      })
+    setTotalBalanceState((prev) =>
+      target.type === 'income' ? prev - target.amount : prev + target.amount
     );
   };
 
@@ -248,7 +153,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     ]);
   };
 
-  const contributeGoal = (goalId: string, amount: number, fromWalletId: string) => {
+  const contributeGoal = (goalId: string, amount: number) => {
     if (amount <= 0) return;
     setGoals((prev) =>
       prev.map((g) =>
@@ -258,36 +163,39 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     addTransaction({
       type: 'expense',
       amount,
-      walletId: fromWalletId,
       categoryId: 'saving_tx',
       note: 'Setor Target Tabungan',
       source: 'manual',
     });
   };
 
-  const resetDemoData = () => {
-    setWallets(DEFAULT_WALLETS);
-    setTransactions(createSeedTransactions());
+  const clearAllData = () => {
+    setTotalBalanceState(0);
+    setTransactions([]);
     setBudgetRule(DEFAULT_BUDGET_RULE);
-    setGoals(INITIAL_GOALS);
+    setGoals([]);
+    setNotifAccessConfirmed(false);
   };
 
   return (
     <FinanceContext.Provider
       value={{
-        wallets,
+        totalBalance,
         transactions,
         categories: DEFAULT_CATEGORIES,
         budgetRule,
         goals,
         analytics,
         isHydrated,
+        notifAccessConfirmed,
+        setNotifAccessConfirmed,
+        setTotalBalance,
         addTransaction,
         deleteTransaction,
         updateBudgetRule,
         addGoal,
         contributeGoal,
-        resetDemoData,
+        clearAllData,
       }}
     >
       {children}

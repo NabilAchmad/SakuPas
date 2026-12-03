@@ -4,8 +4,9 @@ import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
+  ActivityIndicator,
   Image,
+  LayoutAnimation,
   Modal,
   Platform,
   Pressable,
@@ -13,38 +14,53 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  UIManager,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { FadeSlideIn, ScalePressable } from '../../components/AnimatedViews';
 import { AppHeader } from '../../components/AppHeader';
+import { FeedbackModal, FeedbackState } from '../../components/FeedbackModal';
 import { useFinance } from '../../store/FinanceContext';
+import { THEME } from '../../theme/colors';
 import { TransactionType } from '../../types/finance';
-import { evaluateCalcExpression, formatIDR } from '../../utils/financeEngine';
-import { parseReceiptText, SAMPLE_RECEIPT_TEXTS } from '../../utils/receiptParser';
+import { formatCompactIDR, formatIDR } from '../../utils/financeEngine';
+import { parseReceiptText, scanReceiptImageBase64 } from '../../utils/receiptParser';
 
-const KEYPAD_ROWS = [
-  ['7', '8', '9', '÷'],
-  ['4', '5', '6', '×'],
-  ['1', '2', '3', '-'],
-  ['C', '0', '000', '+'],
-];
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+const QUICK_AMOUNTS = [10000, 20000, 50000, 100000];
 
 export default function QuickInputScreen() {
   const { openOcr } = useLocalSearchParams<{ openOcr?: string }>();
-  const { wallets, categories, addTransaction } = useFinance();
+  const { categories, addTransaction } = useFinance();
 
   const [txType, setTxType] = useState<TransactionType>('expense');
-  const [expr, setExpr] = useState('0');
-  const [walletId, setWalletId] = useState('shopeepay');
-  const [toWalletId, setToWalletId] = useState('dana');
+  const [amountText, setAmountText] = useState('');
   const [categoryId, setCategoryId] = useState('food');
   const [note, setNote] = useState('');
   const [source, setSource] = useState<'manual' | 'ocr'>('manual');
+  const [ewalletLabel, setEwalletLabel] = useState<string | undefined>(undefined);
 
-  // Receipt / OCR modal state
   const [ocrModalVisible, setOcrModalVisible] = useState(false);
+  const [ocrMode, setOcrMode] = useState<'image' | 'text'>('image');
   const [receiptText, setReceiptText] = useState('');
   const [pickedImageUri, setPickedImageUri] = useState<string | null>(null);
+  const [isScanning, setIsScanning] = useState(false);
+  const [imgAmount, setImgAmount] = useState('');
+  const [imgNote, setImgNote] = useState('');
+  const [feedback, setFeedback] = useState<FeedbackState>({
+    visible: false,
+    type: 'info',
+    title: '',
+    message: '',
+  });
+
+  const showFeedback = (type: FeedbackState['type'], title: string, message: string) => {
+    setFeedback({ visible: true, type, title, message });
+  };
 
   useEffect(() => {
     if (openOcr === '1') {
@@ -52,12 +68,15 @@ export default function QuickInputScreen() {
     }
   }, [openOcr]);
 
-  const computedAmount = useMemo(() => evaluateCalcExpression(expr), [expr]);
+  const parsedAmount = useMemo(
+    () => parseInt(amountText.replace(/\D/g, ''), 10) || 0,
+    [amountText]
+  );
 
-  const filteredCategories = useMemo(() => {
-    if (txType === 'transfer') return categories.filter((c) => c.id === 'transfer');
-    return categories.filter((c) => c.defaultType === txType && c.id !== 'transfer');
-  }, [categories, txType]);
+  const filteredCategories = useMemo(
+    () => categories.filter((c) => c.defaultType === txType && c.id !== 'saving_tx'),
+    [categories, txType]
+  );
 
   const triggerHaptic = () => {
     if (Platform.OS !== 'web') {
@@ -67,100 +86,119 @@ export default function QuickInputScreen() {
 
   const handleTypeChange = (nextType: TransactionType) => {
     triggerHaptic();
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setTxType(nextType);
-    if (nextType === 'transfer') {
-      setCategoryId('transfer');
-    } else if (nextType === 'income') {
-      setCategoryId('salary');
-    } else {
-      setCategoryId('food');
-    }
+    setCategoryId(nextType === 'income' ? 'salary' : 'food');
   };
 
-  const handleKeyPress = (key: string) => {
+  const handleAddQuickAmount = (delta: number) => {
     triggerHaptic();
-    if (key === 'C') {
-      setExpr('0');
-      return;
-    }
-    const isOperator = ['+', '-', '×', '÷'].includes(key);
-    setExpr((prev) => {
-      if (prev === '0' && !isOperator) {
-        return key === '000' ? '0' : key;
-      }
-      const lastChar = prev.slice(-1);
-      if (isOperator && ['+', '-', '×', '÷'].includes(lastChar)) {
-        return prev.slice(0, -1) + key;
-      }
-      return prev + key;
-    });
-  };
-
-  const handleBackspace = () => {
-    triggerHaptic();
-    setExpr((prev) => (prev.length <= 1 ? '0' : prev.slice(0, -1)));
+    setAmountText(String(parsedAmount + delta));
   };
 
   const handlePickScreenshot = async () => {
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) {
-      Alert.alert('Izin Galeri Diperlukan', 'Aktifkan izin galeri untuk memilih screenshot struk.');
+      showFeedback('error', 'Izin Galeri Diperlukan', 'Aktifkan izin galeri untuk memilih screenshot struk.');
       return;
     }
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       quality: 0.7,
+      base64: true,
     });
-    if (!result.canceled && result.assets[0]) {
-      setPickedImageUri(result.assets[0].uri);
+    if (result.canceled || !result.assets[0]) return;
+
+    const asset = result.assets[0];
+    setPickedImageUri(asset.uri);
+
+    if (!asset.base64) {
+      showFeedback('info', 'Gambar Terpilih', 'Silakan isi nominal jika tidak terbaca otomatis.');
+      return;
+    }
+
+    setIsScanning(true);
+    try {
+      const { parsed } = await scanReceiptImageBase64(
+        asset.base64,
+        asset.mimeType ?? 'image/jpeg'
+      );
+      setTxType(parsed.type);
+      setCategoryId(parsed.categoryId);
+      setEwalletLabel(parsed.ewalletLabel);
+      setImgAmount(parsed.amount > 0 ? String(parsed.amount) : '');
+      setImgNote(parsed.note);
+
+      if (parsed.amount > 0) {
+        setAmountText(String(parsed.amount));
+        setNote(parsed.note);
+        setSource('ocr');
+      } else {
+        showFeedback('info', 'Nominal Tidak Terdeteksi', 'Teks terbaca, tapi nominal tidak ditemukan. Silakan isi manual.');
+      }
+    } catch {
+      showFeedback(
+        'error',
+        'Scan Otomatis Gagal',
+        'Pastikan internet aktif untuk scan gambar otomatis, atau isi nominal di bawah.'
+      );
+    } finally {
+      setIsScanning(false);
     }
   };
 
   const handleApplyReceiptText = () => {
     if (!receiptText.trim()) {
-      Alert.alert('Teks Kosong', 'Tempel teks struk/notifikasi atau pilih contoh struk dulu.');
+      showFeedback('error', 'Teks Kosong', 'Tempel teks notifikasi atau struk terlebih dahulu.');
       return;
     }
     const parsed = parseReceiptText(receiptText);
     setTxType(parsed.type);
-    setWalletId(parsed.walletId);
-    if (parsed.type === 'transfer') {
-      setToWalletId(parsed.walletId === 'dana' ? 'shopeepay' : 'dana');
-    }
     setCategoryId(parsed.categoryId);
     setNote(parsed.note);
-    setExpr(String(parsed.amount || 0));
+    setAmountText(parsed.amount > 0 ? String(parsed.amount) : '');
     setSource('ocr');
+    setEwalletLabel(parsed.ewalletLabel);
+    setOcrModalVisible(false);
+  };
+
+  const handleApplyScreenshot = () => {
+    const amountNum = parseInt(imgAmount.replace(/\D/g, ''), 10) || 0;
+    if (amountNum <= 0) {
+      showFeedback('error', 'Nominal Kosong', 'Masukkan nominal yang tertera di screenshot.');
+      return;
+    }
+    setTxType('expense');
+    setAmountText(String(amountNum));
+    if (imgNote.trim()) setNote(imgNote.trim());
+    setSource('ocr');
+    setEwalletLabel('E-Wallet');
     setOcrModalVisible(false);
   };
 
   const handleSave = () => {
-    if (computedAmount <= 0) {
-      Alert.alert('Nominal Kosong', 'Masukkan nominal transaksi lebih dari Rp 0.');
-      return;
-    }
-    if (txType === 'transfer' && walletId === toWalletId) {
-      Alert.alert('Dompet Sama', 'Pilih dompet tujuan yang berbeda untuk transfer/top-up.');
+    if (parsedAmount <= 0) {
+      showFeedback('error', 'Nominal Kosong', 'Masukkan nominal transaksi lebih dari Rp 0.');
       return;
     }
 
     addTransaction({
       type: txType,
-      amount: computedAmount,
-      walletId,
-      toWalletId: txType === 'transfer' ? toWalletId : undefined,
+      amount: parsedAmount,
       categoryId,
       note,
       source,
+      ewalletLabel,
     });
 
     if (Platform.OS !== 'web') {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     }
 
-    setExpr('0');
+    setAmountText('');
     setNote('');
     setSource('manual');
+    setEwalletLabel(undefined);
     setPickedImageUri(null);
     router.push('/(tabs)');
   };
@@ -168,22 +206,25 @@ export default function QuickInputScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <AppHeader
-        title="Catat Cepat"
-        subtitle="Kalkulator langsung & Scan Struk"
+        title="Catat Transaksi"
         rightSlot={
-          <Pressable style={styles.ocrButton} onPress={() => setOcrModalVisible(true)}>
-            <Feather name="camera" size={15} color="#005C55" />
+          <ScalePressable style={styles.ocrButton} onPress={() => setOcrModalVisible(true)}>
+            <Feather name="camera" size={15} color={THEME.primary} />
             <Text style={styles.ocrButtonText}>Scan Struk</Text>
-          </Pressable>
+          </ScalePressable>
         }
       />
-      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
 
+      <ScrollView
+        contentContainerStyle={styles.container}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Transaction Type Tabs */}
         <View style={styles.typeTabs}>
-          {(['expense', 'income', 'transfer'] as TransactionType[]).map((t) => {
+          {(['expense', 'income'] as TransactionType[]).map((t) => {
             const active = txType === t;
-            const label = t === 'expense' ? 'Pengeluaran' : t === 'income' ? 'Pemasukan' : 'Top-Up / Transfer';
+            const label = t === 'expense' ? 'Pengeluaran' : 'Pemasukan';
             return (
               <Pressable
                 key={t}
@@ -196,79 +237,54 @@ export default function QuickInputScreen() {
           })}
         </View>
 
-        {/* Calculator Display */}
-        <View style={styles.displayCard}>
-          <View style={styles.displayTop}>
-            <Text style={styles.exprText} numberOfLines={1}>
-              {expr}
-            </Text>
-            <Pressable onPress={handleBackspace} hitSlop={8}>
-              <Feather name="delete" size={20} color="#64748B" />
-            </Pressable>
+        {/* Direct Nominal Input Card */}
+        <FadeSlideIn delay={0}>
+          <View style={styles.amountCard}>
+            <Text style={styles.label}>Nominal</Text>
+            <View style={styles.amountInputRow}>
+              <Text style={styles.rpPrefix}>Rp</Text>
+              <TextInput
+                style={styles.amountInput}
+                keyboardType="numeric"
+                placeholder="0"
+                placeholderTextColor="#CBD5E1"
+                value={amountText}
+                onChangeText={(t) => setAmountText(t.replace(/\D/g, ''))}
+              />
+              {parsedAmount > 0 && (
+                <Pressable onPress={() => setAmountText('')} hitSlop={8}>
+                  <Feather name="x-circle" size={18} color={THEME.textMuted} />
+                </Pressable>
+              )}
+            </View>
+
+            {/* Quick Amount Presets */}
+            <View style={styles.quickRow}>
+              {QUICK_AMOUNTS.map((val) => (
+                <ScalePressable
+                  key={val}
+                  scaleTo={0.93}
+                  style={styles.quickChip}
+                  onPress={() => handleAddQuickAmount(val)}
+                >
+                  <Text style={styles.quickChipText}>+{formatCompactIDR(val).replace('Rp ', '')}</Text>
+                </ScalePressable>
+              ))}
+            </View>
           </View>
-          <Text style={styles.computedText}>{formatIDR(computedAmount)}</Text>
-        </View>
+        </FadeSlideIn>
 
-        {/* Wallet Selector */}
-        <Text style={styles.label}>{txType === 'transfer' ? 'Dari Dompet' : 'Pilih Dompet'}</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-          {wallets.map((w) => {
-            const selected = walletId === w.id;
-            return (
-              <Pressable
-                key={w.id}
-                style={[
-                  styles.chip,
-                  selected && { backgroundColor: w.color, borderColor: w.color },
-                ]}
-                onPress={() => {
-                  triggerHaptic();
-                  setWalletId(w.id);
-                }}
-              >
-                <Text style={[styles.chipText, selected && { color: '#FFFFFF' }]}>{w.name}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        {/* Target Wallet for Transfer */}
-        {txType === 'transfer' && (
-          <>
-            <Text style={styles.label}>Ke Dompet Tujuan</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-              {wallets.map((w) => {
-                const selected = toWalletId === w.id;
-                return (
-                  <Pressable
-                    key={w.id}
-                    style={[
-                      styles.chip,
-                      selected && { backgroundColor: w.color, borderColor: w.color },
-                    ]}
-                    onPress={() => {
-                      triggerHaptic();
-                      setToWalletId(w.id);
-                    }}
-                  >
-                    <Text style={[styles.chipText, selected && { color: '#FFFFFF' }]}>{w.name}</Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </>
-        )}
-
-        {/* Category Selector */}
-        {txType !== 'transfer' && (
-          <>
-            <Text style={styles.label}>Kategori (1-Tap)</Text>
+        {/* Category Selector (Only for Pengeluaran) */}
+        {txType === 'expense' && (
+          <FadeSlideIn delay={50}>
+            <Text style={styles.label}>Kategori</Text>
             <View style={styles.catGrid}>
               {filteredCategories.map((cat) => {
                 const selected = categoryId === cat.id;
                 return (
-                  <Pressable
+                  <ScalePressable
                     key={cat.id}
+                    scaleTo={0.94}
                     style={[styles.catChip, selected && styles.catChipActive]}
                     onPress={() => {
                       triggerHaptic();
@@ -278,124 +294,147 @@ export default function QuickInputScreen() {
                     <Feather
                       name={cat.icon as keyof typeof Feather.glyphMap}
                       size={14}
-                      color={selected ? '#FFFFFF' : '#475569'}
+                      color={selected ? '#FFFFFF' : THEME.secondary}
                     />
                     <Text style={[styles.catChipText, selected && { color: '#FFFFFF' }]}>
                       {cat.label}
                     </Text>
-                  </Pressable>
+                  </ScalePressable>
                 );
               })}
             </View>
-          </>
+          </FadeSlideIn>
         )}
 
         {/* Note */}
-        <TextInput
-          style={styles.noteInput}
-          placeholder="Catatan singkat (misal: Kopi Kenangan, Top-Up DANA)..."
-          placeholderTextColor="#94A3B8"
-          value={note}
-          onChangeText={setNote}
-        />
+        <FadeSlideIn delay={90}>
+          <Text style={styles.label}>Catatan (opsional)</Text>
+          <TextInput
+            style={styles.noteInput}
+            placeholder={
+              txType === 'income'
+                ? 'Contoh: Gaji, Bonus, Transfer masuk...'
+                : 'Contoh: Kopi Kenangan, Bayar QRIS...'
+            }
+            placeholderTextColor="#94A3B8"
+            value={note}
+            onChangeText={setNote}
+          />
+        </FadeSlideIn>
 
-        {/* Calculator Keypad */}
-        <View style={styles.keypad}>
-          {KEYPAD_ROWS.map((row, rIdx) => (
-            <View key={rIdx} style={styles.keypadRow}>
-              {row.map((key) => {
-                const isOp = ['+', '-', '×', '÷'].includes(key);
-                const isClear = key === 'C';
-                return (
-                  <Pressable
-                    key={key}
-                    style={({ pressed }) => [
-                      styles.keyBtn,
-                      isOp && styles.keyBtnOp,
-                      isClear && styles.keyBtnClear,
-                      pressed && { opacity: 0.7 },
-                    ]}
-                    onPress={() => handleKeyPress(key)}
-                  >
-                    <Text
-                      style={[
-                        styles.keyText,
-                        isOp && styles.keyTextOp,
-                        isClear && styles.keyTextClear,
-                      ]}
-                    >
-                      {key}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          ))}
-        </View>
-
-        <Pressable style={styles.saveBtn} onPress={handleSave}>
-          <Feather name="check-circle" size={18} color="#FFFFFF" />
-          <Text style={styles.saveBtnText}>
-            {computedAmount > 0 ? `Simpan ${formatIDR(computedAmount)}` : 'Simpan Transaksi'}
-          </Text>
-        </Pressable>
+        <FadeSlideIn delay={130}>
+          <ScalePressable style={styles.saveBtn} onPress={handleSave}>
+            <Feather name="check-circle" size={18} color="#FFFFFF" />
+            <Text style={styles.saveBtnText}>
+              {parsedAmount > 0 ? `Simpan ${formatIDR(parsedAmount)}` : 'Simpan Transaksi'}
+            </Text>
+          </ScalePressable>
+        </FadeSlideIn>
       </ScrollView>
 
-      {/* Modal Scan / Paste Struk ShopeePay & DANA */}
+      {/* Modal Scan / Paste Struk E-Wallet */}
       <Modal visible={ocrModalVisible} animationType="slide" transparent>
         <View style={styles.modalOverlay}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Import Struk ShopeePay / DANA</Text>
+              <Text style={styles.modalTitle}>Catat dari Struk / Notif</Text>
               <Pressable onPress={() => setOcrModalVisible(false)}>
-                <Feather name="x" size={22} color="#475569" />
+                <Feather name="x" size={22} color={THEME.textMuted} />
               </Pressable>
             </View>
 
-            <Pressable style={styles.pickImageBtn} onPress={handlePickScreenshot}>
-              <Feather name="image" size={16} color="#0F766E" />
-              <Text style={styles.pickImageText}>
-                {pickedImageUri ? 'Ganti Screenshot Struk' : 'Pilih Screenshot dari Galeri'}
-              </Text>
-            </Pressable>
-
-            {pickedImageUri && (
-              <Image source={{ uri: pickedImageUri }} style={styles.previewImg} resizeMode="contain" />
-            )}
-
-            <Text style={styles.modalSub}>
-              Tempel teks struk/notifikasi (atau coba contoh cepat di bawah):
-            </Text>
-
-            <View style={styles.sampleRow}>
-              {SAMPLE_RECEIPT_TEXTS.map((sample) => (
-                <Pressable
-                  key={sample.label}
-                  style={styles.sampleChip}
-                  onPress={() => setReceiptText(sample.text)}
-                >
-                  <Text style={styles.sampleChipText}>{sample.label}</Text>
-                </Pressable>
-              ))}
+            <View style={styles.typeTabs}>
+              <Pressable
+                style={[styles.typeTab, ocrMode === 'image' && styles.typeTabActive]}
+                onPress={() => setOcrMode('image')}
+              >
+                <Text style={[styles.typeTabText, ocrMode === 'image' && styles.typeTabTextActive]}>
+                  Screenshot
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[styles.typeTab, ocrMode === 'text' && styles.typeTabActive]}
+                onPress={() => setOcrMode('text')}
+              >
+                <Text style={[styles.typeTabText, ocrMode === 'text' && styles.typeTabTextActive]}>
+                  Teks Notifikasi
+                </Text>
+              </Pressable>
             </View>
 
-            <TextInput
-              style={styles.receiptInput}
-              multiline
-              numberOfLines={5}
-              placeholder="Contoh: ShopeePay Pembayaran Berhasil Rp 38.500 Merchant: Kopi Kenangan"
-              placeholderTextColor="#94A3B8"
-              value={receiptText}
-              onChangeText={setReceiptText}
-            />
+            {ocrMode === 'image' ? (
+              <>
+                <Pressable style={styles.pickImageBtn} onPress={handlePickScreenshot}>
+                  <Feather name="image" size={16} color={THEME.primary} />
+                  <Text style={styles.pickImageText}>
+                    {pickedImageUri ? 'Ganti Screenshot Struk' : 'Pilih Screenshot dari Galeri'}
+                  </Text>
+                </Pressable>
 
-            <Pressable style={styles.saveBtn} onPress={handleApplyReceiptText}>
-              <Feather name="zap" size={18} color="#FFFFFF" />
-              <Text style={styles.saveBtnText}>Ekstrak Otomatis ke Form</Text>
-            </Pressable>
+                {isScanning && (
+                  <View style={styles.scanningRow}>
+                    <ActivityIndicator size="small" color={THEME.primary} />
+                    <Text style={styles.scanningText}>Membaca nominal & merchant dari struk...</Text>
+                  </View>
+                )}
+
+                {pickedImageUri && !isScanning && (
+                  <>
+                    <Image
+                      source={{ uri: pickedImageUri }}
+                      style={styles.previewImg}
+                      resizeMode="contain"
+                    />
+                    <TextInput
+                      style={styles.noteInput}
+                      keyboardType="numeric"
+                      placeholder="Nominal di struk (Rp)"
+                      placeholderTextColor="#94A3B8"
+                      value={imgAmount}
+                      onChangeText={setImgAmount}
+                    />
+                    <TextInput
+                      style={styles.noteInput}
+                      placeholder="Keterangan / Merchant (opsional)"
+                      placeholderTextColor="#94A3B8"
+                      value={imgNote}
+                      onChangeText={setImgNote}
+                    />
+                    <ScalePressable style={styles.saveBtn} onPress={handleApplyScreenshot}>
+                      <Feather name="check" size={18} color="#FFFFFF" />
+                      <Text style={styles.saveBtnText}>Gunakan ke Form</Text>
+                    </ScalePressable>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <Text style={styles.modalSub}>
+                  Tempel teks notifikasi E-Wallet untuk diekstrak otomatis:
+                </Text>
+                <TextInput
+                  style={styles.receiptInput}
+                  multiline
+                  numberOfLines={5}
+                  placeholder="Tempel teks notifikasi di sini..."
+                  placeholderTextColor="#94A3B8"
+                  value={receiptText}
+                  onChangeText={setReceiptText}
+                />
+                <ScalePressable style={styles.saveBtn} onPress={handleApplyReceiptText}>
+                  <Feather name="zap" size={18} color="#FFFFFF" />
+                  <Text style={styles.saveBtnText}>Ekstrak Otomatis</Text>
+                </ScalePressable>
+              </>
+            )}
           </View>
         </View>
       </Modal>
+
+      <FeedbackModal
+        state={feedback}
+        onClose={() => setFeedback((prev) => ({ ...prev, visible: false }))}
+      />
     </SafeAreaView>
   );
 }
@@ -403,190 +442,146 @@ export default function QuickInputScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: THEME.background,
   },
   container: {
     padding: 16,
-    paddingBottom: 28,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#0F172A',
+    paddingBottom: 32,
   },
   ocrButton: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#CCFBF1',
+    backgroundColor: '#E6F4F1',
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 999,
   },
   ocrButtonText: {
-    color: '#0F766E',
+    color: THEME.primary,
     fontWeight: '700',
     fontSize: 12,
   },
   typeTabs: {
     flexDirection: 'row',
-    backgroundColor: '#E2E8F0',
+    backgroundColor: THEME.surfaceMuted,
     borderRadius: 12,
     padding: 4,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   typeTab: {
     flex: 1,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderRadius: 9,
     alignItems: 'center',
   },
   typeTabActive: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: THEME.surface,
   },
   typeTabText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: '600',
-    color: '#64748B',
+    color: THEME.textMuted,
   },
   typeTabTextActive: {
-    color: '#0F172A',
+    color: THEME.primary,
     fontWeight: '700',
   },
-  displayCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 14,
+  amountCard: {
+    backgroundColor: THEME.surface,
+    borderRadius: 18,
+    padding: 16,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginBottom: 14,
+    borderColor: THEME.border,
+    marginBottom: 16,
   },
-  displayTop: {
+  amountInputRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottomWidth: 1.5,
+    borderBottomColor: THEME.surfaceMuted,
+    paddingBottom: 8,
+    marginBottom: 12,
+  },
+  rpPrefix: {
+    fontSize: 22,
+    fontWeight: '700',
+    color: THEME.textMuted,
+    marginRight: 8,
+  },
+  amountInput: {
+    flex: 1,
+    fontSize: 30,
+    fontWeight: '800',
+    color: THEME.text,
+    paddingVertical: 4,
+  },
+  quickRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  quickChip: {
+    flex: 1,
+    backgroundColor: THEME.surfaceMuted,
+    paddingVertical: 8,
+    borderRadius: 10,
     alignItems: 'center',
   },
-  exprText: {
-    fontSize: 14,
-    color: '#64748B',
-    fontWeight: '600',
-    flex: 1,
-  },
-  computedText: {
-    fontSize: 28,
-    fontWeight: '800',
-    color: '#0F172A',
-    marginTop: 4,
+  quickChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.primary,
   },
   label: {
     fontSize: 12,
     fontWeight: '700',
-    color: '#475569',
+    color: THEME.secondary,
     marginBottom: 8,
-  },
-  chipRow: {
-    marginBottom: 14,
-  },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBD5E1',
-    marginRight: 8,
-  },
-  chipText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#334155',
   },
   catGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    marginBottom: 14,
+    marginBottom: 16,
   },
   catChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderRadius: 10,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: THEME.surface,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: THEME.border,
   },
   catChipActive: {
-    backgroundColor: '#0F766E',
-    borderColor: '#0F766E',
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary,
   },
   catChipText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#334155',
+    color: THEME.text,
   },
   noteInput: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: THEME.surface,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: THEME.border,
     borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13,
-    color: '#0F172A',
-    marginBottom: 12,
-  },
-  keypad: {
-    gap: 8,
-    marginBottom: 14,
-  },
-  keypadRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  keyBtn: {
-    flex: 1,
-    height: 48,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  keyBtnOp: {
-    backgroundColor: '#F1F5F9',
-  },
-  keyBtnClear: {
-    backgroundColor: '#FEF2F2',
-    borderColor: '#FECACA',
-  },
-  keyText: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#0F172A',
-  },
-  keyTextOp: {
-    color: '#0F766E',
-  },
-  keyTextClear: {
-    color: '#DC2626',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 14,
+    color: THEME.text,
+    marginBottom: 18,
   },
   saveBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: '#0F766E',
-    paddingVertical: 14,
+    backgroundColor: THEME.primary,
+    paddingVertical: 15,
     borderRadius: 14,
   },
   saveBtnText: {
@@ -600,7 +595,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   modalSheet: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: THEME.surface,
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
@@ -615,7 +610,7 @@ const styles = StyleSheet.create({
   modalTitle: {
     fontSize: 17,
     fontWeight: '800',
-    color: '#0F172A',
+    color: THEME.text,
   },
   pickImageBtn: {
     flexDirection: 'row',
@@ -624,8 +619,8 @@ const styles = StyleSheet.create({
     gap: 8,
     borderWidth: 1,
     borderStyle: 'dashed',
-    borderColor: '#0F766E',
-    backgroundColor: '#F0FDFA',
+    borderColor: THEME.primary,
+    backgroundColor: '#E6F4F1',
     paddingVertical: 12,
     borderRadius: 12,
     marginBottom: 12,
@@ -633,46 +628,41 @@ const styles = StyleSheet.create({
   pickImageText: {
     fontSize: 13,
     fontWeight: '700',
-    color: '#0F766E',
+    color: THEME.primary,
   },
   previewImg: {
     width: '100%',
     height: 120,
     borderRadius: 10,
     marginBottom: 12,
-    backgroundColor: '#F1F5F9',
+    backgroundColor: THEME.surfaceMuted,
+  },
+  scanningRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 16,
+  },
+  scanningText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.primary,
   },
   modalSub: {
     fontSize: 12,
-    color: '#475569',
+    color: THEME.textMuted,
     marginBottom: 8,
-  },
-  sampleRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 10,
-  },
-  sampleChip: {
-    backgroundColor: '#F1F5F9',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  sampleChipText: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#334155',
   },
   receiptInput: {
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: THEME.border,
     borderRadius: 12,
     padding: 12,
     minHeight: 100,
     textAlignVertical: 'top',
     fontSize: 13,
-    color: '#0F172A',
+    color: THEME.text,
     marginBottom: 14,
   },
 });

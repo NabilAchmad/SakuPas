@@ -1,45 +1,34 @@
 import { Feather } from '@expo/vector-icons';
-import { useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
-import { Alert, FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppHeader } from '../../components/AppHeader';
 import { useFinance } from '../../store/FinanceContext';
+import { THEME } from '../../theme/colors';
 import { formatIDR } from '../../utils/financeEngine';
 
 export default function HistoryScreen() {
-  const { walletId: paramWalletId } = useLocalSearchParams<{ walletId?: string }>();
-  const { wallets, transactions, categories, deleteTransaction, resetDemoData } = useFinance();
-
-  const [selectedWallet, setSelectedWallet] = useState<string>('all');
-
-  useEffect(() => {
-    if (paramWalletId) {
-      setSelectedWallet(paramWalletId);
-    }
-  }, [paramWalletId]);
+  const { transactions, categories, deleteTransaction, clearAllData } = useFinance();
+  const [filterType, setFilterType] = useState<'all' | 'expense' | 'income'>('all');
 
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
-  const walletMap = useMemo(() => new Map(wallets.map((w) => [w.id, w])), [wallets]);
 
   const filtered = useMemo(() => {
-    if (selectedWallet === 'all') return transactions;
-    return transactions.filter(
-      (t) => t.walletId === selectedWallet || t.toWalletId === selectedWallet
-    );
-  }, [transactions, selectedWallet]);
+    if (filterType === 'all') return transactions;
+    return transactions.filter((t) => t.type === filterType);
+  }, [transactions, filterType]);
 
   const confirmDelete = (id: string, note: string) => {
-    Alert.alert('Hapus Transaksi?', `Transaksi "${note}" akan dihapus dan saldo dompet dikembalikan.`, [
+    Alert.alert('Hapus Transaksi?', `Transaksi "${note}" akan dihapus dan total saldo dikoreksi.`, [
       { text: 'Batal', style: 'cancel' },
       { text: 'Hapus', style: 'destructive', onPress: () => deleteTransaction(id) },
     ]);
   };
 
   const confirmReset = () => {
-    Alert.alert('Reset Data Demo?', 'Semua saldo & transaksi akan dikembalikan ke data awal.', [
+    Alert.alert('Hapus Semua Data?', 'Total saldo, riwayat transaksi, dan target akan dikosongkan ke Rp 0.', [
       { text: 'Batal', style: 'cancel' },
-      { text: 'Reset', style: 'destructive', onPress: resetDemoData },
+      { text: 'Hapus Semua', style: 'destructive', onPress: clearAllData },
     ]);
   };
 
@@ -50,43 +39,27 @@ export default function HistoryScreen() {
         subtitle={`${filtered.length} transaksi tercatat`}
         rightSlot={
           <Pressable style={styles.resetBtn} onPress={confirmReset}>
-            <Feather name="refresh-cw" size={14} color="#64748B" />
-            <Text style={styles.resetText}>Reset Demo</Text>
+            <Feather name="trash-2" size={14} color={THEME.error} />
+            <Text style={[styles.resetText, { color: THEME.error }]}>Kosongkan</Text>
           </Pressable>
         }
       />
 
-      {/* Wallet Filter */}
-      <View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}
-        >
-          <Pressable
-            style={[styles.filterChip, selectedWallet === 'all' && styles.filterChipActive]}
-            onPress={() => setSelectedWallet('all')}
-          >
-            <Text style={[styles.filterText, selectedWallet === 'all' && styles.filterTextActive]}>
-              Semua Dompet
-            </Text>
-          </Pressable>
-          {wallets.map((w) => {
-            const active = selectedWallet === w.id;
-            return (
-              <Pressable
-                key={w.id}
-                style={[
-                  styles.filterChip,
-                  active && { backgroundColor: w.color, borderColor: w.color },
-                ]}
-                onPress={() => setSelectedWallet(w.id)}
-              >
-                <Text style={[styles.filterText, active && { color: '#FFFFFF' }]}>{w.name}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
+      {/* Type Filter */}
+      <View style={styles.filterRow}>
+        {(['all', 'expense', 'income'] as const).map((t) => {
+          const active = filterType === t;
+          const label = t === 'all' ? 'Semua' : t === 'expense' ? 'Pengeluaran' : 'Pemasukan';
+          return (
+            <Pressable
+              key={t}
+              style={[styles.filterChip, active && styles.filterChipActive]}
+              onPress={() => setFilterType(t)}
+            >
+              <Text style={[styles.filterText, active && styles.filterTextActive]}>{label}</Text>
+            </Pressable>
+          );
+        })}
       </View>
 
       <FlatList
@@ -96,15 +69,12 @@ export default function HistoryScreen() {
         ListEmptyComponent={
           <View style={styles.emptyBox}>
             <Feather name="inbox" size={32} color="#CBD5E1" />
-            <Text style={styles.emptyText}>Belum ada transaksi untuk filter ini.</Text>
+            <Text style={styles.emptyText}>Belum ada transaksi tercatat.</Text>
           </View>
         }
         renderItem={({ item }) => {
           const cat = categoryMap.get(item.categoryId);
-          const wallet = walletMap.get(item.walletId);
-          const toWallet = item.toWalletId ? walletMap.get(item.toWalletId) : undefined;
           const isIncome = item.type === 'income';
-          const isTransfer = item.type === 'transfer';
           const dateLabel = new Date(item.dateISO).toLocaleDateString('id-ID', {
             day: 'numeric',
             month: 'short',
@@ -118,15 +88,13 @@ export default function HistoryScreen() {
               <View
                 style={[
                   styles.txIcon,
-                  {
-                    backgroundColor: isTransfer ? '#EFF6FF' : isIncome ? '#ECFDF5' : '#FEF2F2',
-                  },
+                  { backgroundColor: isIncome ? THEME.successBg : '#FEF2F2' },
                 ]}
               >
                 <Feather
                   name={(cat?.icon ?? 'circle') as keyof typeof Feather.glyphMap}
                   size={18}
-                  color={isTransfer ? '#2563EB' : isIncome ? '#059669' : '#DC2626'}
+                  color={isIncome ? THEME.success : THEME.error}
                 />
               </View>
               <View style={{ flex: 1 }}>
@@ -134,10 +102,8 @@ export default function HistoryScreen() {
                   {item.note}
                 </Text>
                 <Text style={styles.txMeta}>
-                  {dateLabel} ·{' '}
-                  {isTransfer && toWallet
-                    ? `${wallet?.name ?? ''} → ${toWallet.name}`
-                    : `${wallet?.name ?? ''} · ${cat?.label ?? ''}`}
+                  {dateLabel} · {item.ewalletLabel ? `${item.ewalletLabel} · ` : ''}
+                  {cat?.label ?? ''}
                   {item.source === 'ocr' ? ' · Scan Struk' : ''}
                 </Text>
               </View>
@@ -145,10 +111,10 @@ export default function HistoryScreen() {
                 <Text
                   style={[
                     styles.txAmount,
-                    { color: isTransfer ? '#2563EB' : isIncome ? '#059669' : '#0F172A' },
+                    { color: isIncome ? THEME.success : THEME.text },
                   ]}
                 >
-                  {isIncome ? '+' : isTransfer ? '⇄ ' : '-'}
+                  {isIncome ? '+' : '-'}
                   {formatIDR(item.amount)}
                 </Text>
                 <Pressable onPress={() => confirmDelete(item.id, item.note)} hitSlop={8}>
@@ -166,25 +132,7 @@ export default function HistoryScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: '#F8FAFC',
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 10,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#0F172A',
-  },
-  subtitle: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 2,
+    backgroundColor: THEME.background,
   },
   resetBtn: {
     flexDirection: 'row',
@@ -193,36 +141,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: THEME.surface,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: THEME.border,
   },
   resetText: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#64748B',
   },
   filterRow: {
+    flexDirection: 'row',
     paddingHorizontal: 16,
-    paddingBottom: 12,
+    paddingVertical: 12,
     gap: 8,
   },
   filterChip: {
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 999,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: THEME.surface,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
+    borderColor: THEME.border,
   },
   filterChipActive: {
-    backgroundColor: '#0F766E',
-    borderColor: '#0F766E',
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary,
   },
   filterText: {
     fontSize: 12,
     fontWeight: '600',
-    color: '#334155',
+    color: THEME.text,
   },
   filterTextActive: {
     color: '#FFFFFF',
@@ -238,18 +186,18 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   emptyText: {
-    color: '#94A3B8',
+    color: THEME.textMuted,
     fontSize: 13,
   },
   txCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: THEME.surface,
     borderRadius: 14,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: THEME.border,
   },
   txIcon: {
     width: 40,
@@ -261,11 +209,11 @@ const styles = StyleSheet.create({
   txNote: {
     fontSize: 14,
     fontWeight: '700',
-    color: '#0F172A',
+    color: THEME.text,
   },
   txMeta: {
     fontSize: 11,
-    color: '#64748B',
+    color: THEME.textMuted,
     marginTop: 2,
   },
   txAmount: {

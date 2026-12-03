@@ -1,7 +1,7 @@
 import { TransactionType } from '../types/finance';
 
 export interface ParsedReceipt {
-  walletId: string;
+  ewalletLabel: string;
   type: TransactionType;
   amount: number;
   note: string;
@@ -11,53 +11,47 @@ export interface ParsedReceipt {
 
 export const SAMPLE_RECEIPT_TEXTS = [
   {
-    label: 'Struk ShopeePay',
-    text: 'ShopeePay\nPembayaran Berhasil\nTotal Pembayaran Rp 38.500\nMerchant: Kopi Kenangan\nMetode: ShopeePay',
+    label: 'ShopeePay',
+    text: 'ShopeePay\nPembayaran Berhasil\nTotal Pembayaran Rp 38.500\nMerchant: Kopi Kenangan',
   },
   {
-    label: 'Struk DANA',
-    text: 'DANA\nTransaksi Berhasil!\nKirim Uang ke Warung Mbak Yanti\nTotal Bayar Rp24.000\nVia Saldo DANA',
+    label: 'DANA',
+    text: 'DANA\nTransaksi Berhasil!\nKirim Uang ke Warung Mbak Yanti\nTotal Bayar Rp24.000',
   },
   {
-    label: 'Top-Up DANA',
-    text: 'Top Up Saldo DANA Berhasil\nNominal Rp 200.000\nSumber Dana: Transfer Bank BCA',
+    label: 'GoPay / OVO / QRIS',
+    text: 'GoPay\nPembayaran QRIS Berhasil\nRp 15.000 di Indomaret',
   },
 ];
 
 /**
- * Parses Indonesian e-wallet receipt/notification text (ShopeePay, DANA, QRIS, Bank)
- * into structured transaction fields.
+ * Parses Indonesian e-wallet receipt/notification text from ANY e-wallet
+ * (ShopeePay, DANA, GoPay, OVO, LinkAja, QRIS) into a single unified transaction.
  */
 export function parseReceiptText(rawText: string): ParsedReceipt {
   const text = rawText.trim();
   const lower = text.toLowerCase();
 
-  // 1. Detect wallet
-  let walletId = 'dana';
-  if (lower.includes('shopeepay') || lower.includes('shopee')) {
-    walletId = 'shopeepay';
-  } else if (lower.includes('dana')) {
-    walletId = 'dana';
-  } else if (lower.includes('bca') || lower.includes('mandiri') || lower.includes('bri') || lower.includes('bni') || lower.includes('bank')) {
-    walletId = 'bank';
-  } else if (lower.includes('tunai') || lower.includes('cash')) {
-    walletId = 'cash';
-  }
+  let ewalletLabel = 'E-Wallet';
+  if (lower.includes('shopeepay') || lower.includes('shopee')) ewalletLabel = 'ShopeePay';
+  else if (lower.includes('dana')) ewalletLabel = 'DANA';
+  else if (lower.includes('gopay')) ewalletLabel = 'GoPay';
+  else if (lower.includes('ovo')) ewalletLabel = 'OVO';
+  else if (lower.includes('linkaja')) ewalletLabel = 'LinkAja';
+  else if (lower.includes('qris')) ewalletLabel = 'QRIS';
 
-  // 2. Detect transaction type
   let type: TransactionType = 'expense';
-  if (lower.includes('top up') || lower.includes('top-up') || lower.includes('isi saldo')) {
-    type = 'transfer';
-  } else if (
+  if (
     lower.includes('menerima') ||
     lower.includes('uang masuk') ||
     lower.includes('cashback') ||
-    lower.includes('gaji')
+    lower.includes('gaji') ||
+    lower.includes('top up') ||
+    lower.includes('isi saldo')
   ) {
     type = 'income';
   }
 
-  // 3. Extract largest Rp amount (usually the total payment)
   const amountMatches = [...text.matchAll(/(?:rp\.?\s*|idr\s*)(\d{1,3}(?:[.,]\d{3})+|\d+)/gi)];
   let amount = 0;
   for (const match of amountMatches) {
@@ -68,7 +62,6 @@ export function parseReceiptText(rawText: string): ParsedReceipt {
     }
   }
 
-  // Fallback: standalone large number >= 1000
   if (amount === 0) {
     const plainNumbers = [...text.matchAll(/\b(\d{1,3}(?:[.,]\d{3})+|\d{4,})\b/g)];
     for (const m of plainNumbers) {
@@ -79,9 +72,8 @@ export function parseReceiptText(rawText: string): ParsedReceipt {
     }
   }
 
-  // 4. Extract merchant / note
   let note = '';
-  const merchantMatch = text.match(/(?:merchant|toko|ke|penerima|tujuan)\s*[:\-]?\s*([^\n]+)/i);
+  const merchantMatch = text.match(/(?:merchant|toko|ke|penerima|tujuan|di)\s*[:\-]?\s*([^\n]+)/i);
   if (merchantMatch && merchantMatch[1]) {
     note = merchantMatch[1].trim().slice(0, 48);
   } else {
@@ -89,14 +81,11 @@ export function parseReceiptText(rawText: string): ParsedReceipt {
       .split('\n')
       .map((l) => l.trim())
       .filter((l) => l.length > 2 && !/^rp/i.test(l));
-    note = (lines[1] ?? lines[0] ?? 'Transaksi E-Wallet').slice(0, 48);
+    note = (lines[1] ?? lines[0] ?? `Transaksi ${ewalletLabel}`).slice(0, 48);
   }
 
-  // 5. Guess category
   let categoryId = 'shopping';
-  if (type === 'transfer') {
-    categoryId = 'transfer';
-  } else if (type === 'income') {
+  if (type === 'income') {
     categoryId = 'salary';
   } else if (/(kopi|cafe|resto|warung|makan|minum|gofood|shopeefood|grabfood|ayam|bakso)/i.test(lower)) {
     categoryId = 'food';
@@ -105,18 +94,60 @@ export function parseReceiptText(rawText: string): ParsedReceipt {
   } else if (/(pulsa|paket data|listrik|pln|pdam|wifi|tagihan|internet)/i.test(lower)) {
     categoryId = 'bills';
   } else if (/(indomaret|alfamart|supermarket|mart)/i.test(lower)) {
-    categoryId = 'groceries';
+    categoryId = 'shopping';
   }
 
   const confidence: ParsedReceipt['confidence'] =
     amount > 0 && note.length > 0 ? 'high' : amount > 0 ? 'medium' : 'low';
 
   return {
-    walletId,
+    ewalletLabel,
     type,
     amount,
     note,
     categoryId,
     confidence,
+  };
+}
+
+/**
+ * Sends a base64 receipt screenshot to OCR.space (Engine 2) and parses the
+ * extracted text into structured transaction fields.
+ */
+export async function scanReceiptImageBase64(
+  base64: string,
+  mimeType = 'image/jpeg'
+): Promise<{ rawText: string; parsed: ParsedReceipt }> {
+  const formData = new FormData();
+  formData.append('base64Image', `data:${mimeType};base64,${base64}`);
+  formData.append('language', 'eng');
+  formData.append('OCREngine', '2');
+  formData.append('scale', 'true');
+
+  const response = await fetch('https://api.ocr.space/parse/image', {
+    method: 'POST',
+    headers: {
+      apikey: 'helloworld',
+    },
+    body: formData,
+  });
+
+  if (!response.ok) {
+    throw new Error(`OCR request failed (${response.status})`);
+  }
+
+  const json = await response.json();
+  if (json.IsErroredOnProcessing) {
+    throw new Error(json.ErrorMessage?.[0] ?? 'Gagal membaca teks dari gambar.');
+  }
+
+  const rawText: string = json?.ParsedResults?.[0]?.ParsedText ?? '';
+  if (!rawText.trim()) {
+    throw new Error('Tidak ada teks yang terbaca di screenshot.');
+  }
+
+  return {
+    rawText,
+    parsed: parseReceiptText(rawText),
   };
 }

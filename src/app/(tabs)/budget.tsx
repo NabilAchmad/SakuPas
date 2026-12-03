@@ -1,19 +1,27 @@
 import React, { useState } from 'react';
 import {
-  Alert,
+  LayoutAnimation,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  UIManager,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { AnimatedProgressBar, FadeSlideIn, ScalePressable } from '../../components/AnimatedViews';
 import { AppHeader } from '../../components/AppHeader';
+import { FeedbackModal, FeedbackState } from '../../components/FeedbackModal';
 import { useFinance } from '../../store/FinanceContext';
 import { THEME } from '../../theme/colors';
 import { BudgetBucket } from '../../types/finance';
 import { formatIDR } from '../../utils/financeEngine';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 const BUCKET_DESC: Record<BudgetBucket, string> = {
   needs: 'Makan pokok, kos, listrik, transport',
@@ -37,8 +45,15 @@ export default function BudgetScreen() {
   const [needsInput, setNeedsInput] = useState(String(budgetRule.needsPct));
   const [wantsInput, setWantsInput] = useState(String(budgetRule.wantsPct));
   const [savingsInput, setSavingsInput] = useState(String(budgetRule.savingsPct));
+  const [feedback, setFeedback] = useState<FeedbackState>({
+    visible: false,
+    type: 'success',
+    title: '',
+    message: '',
+  });
 
   const handleSelect503020 = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setMode('503020');
     setNeedsInput('50');
     setWantsInput('30');
@@ -52,11 +67,21 @@ export default function BudgetScreen() {
     const w = parseInt(wantsInput, 10) || 0;
     const s = parseInt(savingsInput, 10) || 0;
     if (Number.isNaN(limit) || limit <= 0) {
-      Alert.alert('Input Invalid', 'Masukkan batas budget bulanan yang valid.');
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Nominal Tidak Valid',
+        message: 'Masukkan batas budget bulanan lebih dari Rp 0.',
+      });
       return;
     }
     if (n + w + s !== 100) {
-      Alert.alert('Persentase Harus 100%', `Total saat ini ${n + w + s}%. Pastikan jumlahnya 100%.`);
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Total Harus 100%',
+        message: `Total persentase saat ini ${n + w + s}%. Pastikan Needs + Wants + Savings = 100%.`,
+      });
       return;
     }
     updateBudgetRule({
@@ -65,7 +90,12 @@ export default function BudgetScreen() {
       wantsPct: w,
       savingsPct: s,
     });
-    Alert.alert('Tersimpan', 'Aturan budget bulanan berhasil diperbarui.');
+    setFeedback({
+      visible: true,
+      type: 'success',
+      title: 'Budget Diperbarui',
+      message: `Batas pengeluaran bulanan ${formatIDR(limit)} (${n}/${w}/${s}) berhasil diterapkan.`,
+    });
   };
 
   return (
@@ -88,7 +118,10 @@ export default function BudgetScreen() {
           </Pressable>
           <Pressable
             style={[styles.toggleBtn, mode === 'custom' && styles.toggleBtnActive]}
-            onPress={() => setMode('custom')}
+            onPress={() => {
+              LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+              setMode('custom');
+            }}
           >
             <Text style={[styles.toggleText, mode === 'custom' && styles.toggleTextActive]}>
               Custom
@@ -107,9 +140,9 @@ export default function BudgetScreen() {
               onChangeText={setLimitInput}
               placeholder="3500000"
             />
-            <Pressable style={styles.saveBtn} onPress={handleSaveCustom}>
+            <ScalePressable style={styles.saveBtn} onPress={handleSaveCustom}>
               <Text style={styles.saveBtnText}>Terapkan</Text>
-            </Pressable>
+            </ScalePressable>
           </View>
 
           {mode === 'custom' && (
@@ -146,7 +179,7 @@ export default function BudgetScreen() {
         </View>
 
         {/* 3 Bucket Cards */}
-        {(['needs', 'wants', 'savings'] as BudgetBucket[]).map((bucket) => {
+        {(['needs', 'wants', 'savings'] as BudgetBucket[]).map((bucket, idx) => {
           const info = analytics.bucketStatus[bucket];
           const st = STATUS_STYLE[info.status];
           const pctUsed = Math.round(info.ratio * 100);
@@ -160,47 +193,54 @@ export default function BudgetScreen() {
               : budgetRule.savingsPct;
 
           return (
-            <View key={bucket} style={styles.card}>
-              <View style={styles.bucketTop}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.bucketTitle}>
-                    {info.label.split(' (')[0]} ({pctConfig}%)
-                  </Text>
-                  <Text style={styles.bucketDesc}>{BUCKET_DESC[bucket]}</Text>
+            <FadeSlideIn key={bucket} delay={idx * 70}>
+              <View style={styles.card}>
+                <View style={styles.bucketTop}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.bucketTitle}>
+                      {info.label.split(' (')[0]} ({pctConfig}%)
+                    </Text>
+                    <Text style={styles.bucketDesc}>{BUCKET_DESC[bucket]}</Text>
+                  </View>
+                  <View style={[styles.badge, { backgroundColor: st.bg }]}>
+                    <Text style={[styles.badgeText, { color: st.text }]}>{st.label}</Text>
+                  </View>
                 </View>
-                <View style={[styles.badge, { backgroundColor: st.bg }]}>
-                  <Text style={[styles.badgeText, { color: st.text }]}>{st.label}</Text>
+
+                <View style={styles.amountRow}>
+                  <Text style={styles.spentVal}>{formatIDR(info.spent)}</Text>
+                  <Text style={styles.limitVal}>dari {formatIDR(info.limit)}</Text>
                 </View>
-              </View>
 
-              <View style={styles.amountRow}>
-                <Text style={styles.spentVal}>{formatIDR(info.spent)}</Text>
-                <Text style={styles.limitVal}>dari {formatIDR(info.limit)}</Text>
-              </View>
-
-              <View style={styles.progressBg}>
-                <View
-                  style={[styles.progressFill, { width: `${pctFill}%`, backgroundColor: st.bar }]}
+                <AnimatedProgressBar
+                  percentage={pctFill}
+                  color={st.bar}
+                  trackColor={THEME.surfaceMuted}
                 />
-              </View>
 
-              <View style={styles.bucketFoot}>
-                <Text style={styles.footText}>{pctUsed}% terpakai</Text>
-                <Text
-                  style={[
-                    styles.footText,
-                    { color: remaining < 0 ? THEME.error : THEME.primary, fontWeight: '700' },
-                  ]}
-                >
-                  {remaining < 0
-                    ? `Over ${formatIDR(Math.abs(remaining))}`
-                    : `Sisa ${formatIDR(remaining)}`}
-                </Text>
+                <View style={styles.bucketFoot}>
+                  <Text style={styles.footText}>{pctUsed}% terpakai</Text>
+                  <Text
+                    style={[
+                      styles.footText,
+                      { color: remaining < 0 ? THEME.error : THEME.primary, fontWeight: '700' },
+                    ]}
+                  >
+                    {remaining < 0
+                      ? `Over ${formatIDR(Math.abs(remaining))}`
+                      : `Sisa ${formatIDR(remaining)}`}
+                  </Text>
+                </View>
               </View>
-            </View>
+            </FadeSlideIn>
           );
         })}
       </ScrollView>
+
+      <FeedbackModal
+        state={feedback}
+        onClose={() => setFeedback((prev) => ({ ...prev, visible: false }))}
+      />
     </SafeAreaView>
   );
 }
