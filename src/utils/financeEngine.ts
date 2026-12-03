@@ -240,3 +240,38 @@ export function simulateGoalMonths(
     remaining,
   };
 }
+
+export interface PeriodBudgetResult {
+  totalDays: number;
+  dailyTotal: number;
+  monthlyEquivalent: number;
+  monthlySavings: number;
+  periodSavings: number;
+  dailySpendable: number;
+}
+
+export function calculatePeriodBudget(
+  amount: number,
+  duration: number,
+  unit: 'day' | 'month',
+  savingsPct: number
+): PeriodBudgetResult {
+  const cleanAmount = Math.max(0, amount);
+  const cleanDuration = Math.max(1, duration);
+  const totalDays = unit === 'month' ? cleanDuration * 30 : cleanDuration;
+
+  const dailyTotal = Math.round(cleanAmount / totalDays);
+  const monthlyEquivalent = Math.round((cleanAmount / totalDays) * 30);
+  const periodSavings = Math.round((cleanAmount * savingsPct) / 100);
+  const monthlySavings = Math.round((monthlyEquivalent * savingsPct) / 100);
+  const dailySpendable = Math.max(0, Math.round((cleanAmount - periodSavings) / totalDays));
+
+  return {
+    totalDays,
+    dailyTotal,
+    monthlyEquivalent,
+    monthlySavings,
+    periodSavings,
+    dailySpendable,
+  };
+}

@@ -17,7 +17,7 @@ import { FeedbackModal, FeedbackState } from '../../components/FeedbackModal';
 import { useFinance } from '../../store/FinanceContext';
 import { THEME } from '../../theme/colors';
 import { BudgetBucket } from '../../types/finance';
-import { formatIDR } from '../../utils/financeEngine';
+import { calculatePeriodBudget, formatIDR } from '../../utils/financeEngine';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -45,6 +45,12 @@ export default function BudgetScreen() {
   const [needsInput, setNeedsInput] = useState(String(budgetRule.needsPct));
   const [wantsInput, setWantsInput] = useState(String(budgetRule.wantsPct));
   const [savingsInput, setSavingsInput] = useState(String(budgetRule.savingsPct));
+
+  // Period budget calculator state (e.g. 100rb / 3 hari or 500rb / 1 bulan)
+  const [periodAmount, setPeriodAmount] = useState('');
+  const [periodDuration, setPeriodDuration] = useState('1');
+  const [periodUnit, setPeriodUnit] = useState<'day' | 'month'>('month');
+
   const [feedback, setFeedback] = useState<FeedbackState>({
     visible: false,
     type: 'success',
@@ -98,6 +104,40 @@ export default function BudgetScreen() {
     });
   };
 
+  const parsedPeriodAmt = parseInt(periodAmount.replace(/\D/g, ''), 10) || 0;
+  const parsedDuration = Math.max(1, parseInt(periodDuration.replace(/\D/g, ''), 10) || 1);
+  const activeSavingsPct = parseInt(savingsInput, 10) || budgetRule.savingsPct;
+  const periodCalc = calculatePeriodBudget(
+    parsedPeriodAmt,
+    parsedDuration,
+    periodUnit,
+    activeSavingsPct
+  );
+
+  const handleApplyPeriodBudget = () => {
+    if (parsedPeriodAmt <= 0) {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Nominal Kosong',
+        message: 'Masukkan nominal dana yang diterima (misal 100000 atau 500000).',
+      });
+      return;
+    }
+    setLimitInput(String(periodCalc.monthlyEquivalent));
+    updateBudgetRule({
+      monthlyBudgetLimit: periodCalc.monthlyEquivalent,
+      monthlySavingsTarget: periodCalc.monthlySavings,
+    });
+    const unitLabel = periodUnit === 'day' ? 'hari' : 'bulan';
+    setFeedback({
+      visible: true,
+      type: 'success',
+      title: 'Budget Periode Diterapkan',
+      message: `Dari ${formatIDR(parsedPeriodAmt)} / ${parsedDuration} ${unitLabel}, jatah jajan amanmu ${formatIDR(periodCalc.dailySpendable)}/hari dan tabungan ${formatIDR(periodCalc.periodSavings)}.`,
+    });
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <AppHeader
@@ -105,6 +145,97 @@ export default function BudgetScreen() {
         subtitle={`Batas Bulanan: ${formatIDR(budgetRule.monthlyBudgetLimit)}`}
       />
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+        {/* Kalkulator Budget per Periode (Hari / Bulan) */}
+        <FadeSlideIn delay={0}>
+          <View style={styles.card}>
+            <Text style={styles.periodTitle}>Hitung Budget dari Pemasukan</Text>
+            <Text style={styles.periodSub}>
+              Misal: 100rb / 3 hari atau 500rb / 1 bulan
+            </Text>
+
+            <Text style={styles.fieldLabel}>Nominal Dana Masuk (Rp)</Text>
+            <TextInput
+              style={[styles.input, { marginBottom: 10 }]}
+              keyboardType="numeric"
+              value={periodAmount}
+              onChangeText={(t) => setPeriodAmount(t.replace(/\D/g, ''))}
+              placeholder="Contoh: 500000"
+              placeholderTextColor="#94A3B8"
+            />
+
+            <Text style={styles.fieldLabel}>Untuk Berapa Lama?</Text>
+            <View style={styles.durationRow}>
+              <TextInput
+                style={[styles.input, { flex: 0.4, textAlign: 'center' }]}
+                keyboardType="numeric"
+                value={periodDuration}
+                onChangeText={(t) => setPeriodDuration(t.replace(/\D/g, ''))}
+                placeholder="1"
+              />
+              <View style={[styles.toggleWrap, { flex: 1, marginBottom: 0 }]}>
+                <Pressable
+                  style={[styles.toggleBtn, periodUnit === 'day' && styles.toggleBtnActive]}
+                  onPress={() => {
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    setPeriodUnit('day');
+                  }}
+                >
+                  <Text
+                    style={[styles.toggleText, periodUnit === 'day' && styles.toggleTextActive]}
+                  >
+                    Hari
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.toggleBtn, periodUnit === 'month' && styles.toggleBtnActive]}
+                  onPress={() => {
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    setPeriodUnit('month');
+                  }}
+                >
+                  <Text
+                    style={[styles.toggleText, periodUnit === 'month' && styles.toggleTextActive]}
+                  >
+                    Bulan
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {parsedPeriodAmt > 0 && (
+              <View style={styles.periodResultBox}>
+                <View style={styles.periodResultRow}>
+                  <Text style={styles.periodResultLabel}>Aman Jajan / Hari</Text>
+                  <Text style={styles.periodResultVal}>
+                    {formatIDR(periodCalc.dailySpendable)}
+                  </Text>
+                </View>
+                <View style={styles.periodResultRow}>
+                  <Text style={styles.periodResultLabel}>
+                    Target Tabung ({activeSavingsPct}%)
+                  </Text>
+                  <Text style={[styles.periodResultVal, { color: THEME.success }]}>
+                    {formatIDR(periodCalc.periodSavings)} / {parsedDuration}{' '}
+                    {periodUnit === 'day' ? 'hari' : 'bln'}
+                  </Text>
+                </View>
+                <View style={styles.periodResultRow}>
+                  <Text style={styles.periodResultLabel}>Setara Budget / Bulan</Text>
+                  <Text style={styles.periodResultSub}>
+                    {formatIDR(periodCalc.monthlyEquivalent)}
+                  </Text>
+                </View>
+              </View>
+            )}
+
+            <ScalePressable
+              style={[styles.saveBtn, { marginTop: 12, alignItems: 'center' }]}
+              onPress={handleApplyPeriodBudget}
+            >
+              <Text style={styles.saveBtnText}>Terapkan ke Budget & Tabungan</Text>
+            </ScalePressable>
+          </View>
+        </FadeSlideIn>
 
         {/* 50/30/20 vs Custom Toggle */}
         <View style={styles.toggleWrap}>
@@ -418,5 +549,47 @@ const styles = StyleSheet.create({
   footText: {
     fontSize: 11,
     color: THEME.textMuted,
+  },
+  periodTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: THEME.text,
+  },
+  periodSub: {
+    fontSize: 11,
+    color: THEME.textMuted,
+    marginTop: 2,
+    marginBottom: 12,
+  },
+  durationRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  periodResultBox: {
+    backgroundColor: '#E6F4F1',
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 12,
+    gap: 6,
+  },
+  periodResultRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  periodResultLabel: {
+    fontSize: 12,
+    color: THEME.secondary,
+  },
+  periodResultVal: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: THEME.primary,
+  },
+  periodResultSub: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.text,
   },
 });
