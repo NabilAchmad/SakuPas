@@ -34,6 +34,9 @@ jobs:
       - name: Generate Android native project (Expo Prebuild)
         run: npx expo prebuild --platform android --non-interactive
 
+      - name: Optimize ABI architectures for mobile
+        run: echo "reactNativeArchitectures=arm64-v8a,armeabi-v7a" >> android/gradle.properties
+
       - name: Build Release APK
         working-directory: android
         run: |
@@ -46,7 +49,9 @@ jobs:
           if [ ! -f "$KEYSTORE" ]; then
             keytool -genkey -v -keystore "$KEYSTORE" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=SakuPas,O=Android,C=ID"
           fi
-          "$BUILD_TOOLS/zipalign" -f -p 4 android/app/build/outputs/apk/release/app-release.apk SakuPas-aligned.apk
+          cp android/app/build/outputs/apk/release/app-release.apk SakuPas-unsigned.apk
+          zip -d SakuPas-unsigned.apk "META-INF/*" || true
+          "$BUILD_TOOLS/zipalign" -f -p 4 SakuPas-unsigned.apk SakuPas-aligned.apk
           "$BUILD_TOOLS/apksigner" sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out SakuPas.apk SakuPas-aligned.apk
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs SakuPas.apk
           ls -lh SakuPas.apk
