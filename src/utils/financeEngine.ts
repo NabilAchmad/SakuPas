@@ -275,3 +275,51 @@ export function calculatePeriodBudget(
     dailySpendable,
   };
 }
+
+export interface DailyGoalPlan {
+  remaining: number;
+  targetDays: number;
+  dailyRequired: number;
+  monthlyRequired: number;
+  savedToday: boolean;
+  canCoverFromBalance: boolean;
+  incomeSharePct: number | null;
+}
+
+export function isSameDayISO(isoA?: string, now: Date = new Date()): boolean {
+  if (!isoA) return false;
+  const d = new Date(isoA);
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  );
+}
+
+export function computeDailyGoalPlan(
+  targetAmount: number,
+  currentAmount: number,
+  targetDays: number = 30,
+  lastSavedDateISO: string | undefined,
+  totalBalance: number,
+  monthlyIncome: number
+): DailyGoalPlan {
+  const remaining = Math.max(0, targetAmount - currentAmount);
+  const days = Math.max(1, targetDays);
+  const dailyRequired = remaining > 0 ? Math.ceil(remaining / days) : 0;
+  const monthlyRequired = dailyRequired * 30;
+  const savedToday = isSameDayISO(lastSavedDateISO);
+  const canCoverFromBalance = totalBalance >= dailyRequired;
+  const incomeSharePct =
+    monthlyIncome > 0 ? Math.round((monthlyRequired / monthlyIncome) * 100) : null;
+
+  return {
+    remaining,
+    targetDays: days,
+    dailyRequired,
+    monthlyRequired,
+    savedToday,
+    canCoverFromBalance,
+    incomeSharePct,
+  };
+}

@@ -1,30 +1,52 @@
 import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import {
+  LayoutAnimation,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  UIManager,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AnimatedProgressBar,
   FadeSlideIn,
+  LivePulseDot,
   ScalePressable,
 } from '../../components/AnimatedViews';
 import { AppHeader } from '../../components/AppHeader';
 import { FeedbackModal, FeedbackState } from '../../components/FeedbackModal';
 import { useFinance } from '../../store/FinanceContext';
 import { THEME } from '../../theme/colors';
-import { formatCompactIDR, formatIDR, simulateGoalMonths } from '../../utils/financeEngine';
+import {
+  computeDailyGoalPlan,
+  formatCompactIDR,
+  formatIDR,
+  simulateGoalMonths,
+} from '../../utils/financeEngine';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 const SIM_PRESETS = [500000, 1000000, 2000000, 4000000];
 
 export default function TargetsScreen() {
-  const { goals, addGoal, contributeGoal, analytics, budgetRule, updateBudgetRule } = useFinance();
+  const {
+    goals,
+    addGoal,
+    contributeGoal,
+    analytics,
+    budgetRule,
+    updateBudgetRule,
+    totalBalance,
+    hasSavedToday,
+  } = useFinance();
 
   const [monthlySim, setMonthlySim] = useState(
     budgetRule.monthlySavingsTarget ??
@@ -33,6 +55,9 @@ export default function TargetsScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [newGoalName, setNewGoalName] = useState('');
   const [newGoalTarget, setNewGoalTarget] = useState('');
+  const [newGoalDuration, setNewGoalDuration] = useState('2');
+  const [newGoalUnit, setNewGoalUnit] = useState<'month' | 'day'>('month');
+
   const [feedback, setFeedback] = useState<FeedbackState>({
     visible: false,
     type: 'success',
@@ -42,6 +67,17 @@ export default function TargetsScreen() {
 
   const primaryGoal = goals[0];
   const otherGoals = goals.slice(1);
+
+  const primaryPlan = primaryGoal
+    ? computeDailyGoalPlan(
+        primaryGoal.targetAmount,
+        primaryGoal.currentAmount,
+        primaryGoal.targetDays ?? 30,
+        primaryGoal.lastSavedDateISO,
+        totalBalance,
+        analytics.monthlyIncome
+      )
+    : null;
 
   const formatTargetDate = (months: number | null) => {
     if (months === null) return 'Isi nominal setoran';
@@ -54,6 +90,9 @@ export default function TargetsScreen() {
 
   const handleAddGoal = () => {
     const target = parseInt(newGoalTarget.replace(/\D/g, ''), 10);
+    const dur = Math.max(1, parseInt(newGoalDuration.replace(/\D/g, ''), 10) || 1);
+    const targetDays = newGoalUnit === 'month' ? dur * 30 : dur;
+
     if (!newGoalName.trim() || Number.isNaN(target) || target <= 0) {
       setFeedback({
         visible: true,
@@ -63,15 +102,38 @@ export default function TargetsScreen() {
       });
       return;
     }
-    addGoal(newGoalName, target, 0);
+
+    addGoal(newGoalName, target, targetDays, 0);
+    const dailyMin = Math.ceil(target / targetDays);
     setNewGoalName('');
     setNewGoalTarget('');
+    setNewGoalDuration('2');
     setModalVisible(false);
     setFeedback({
       visible: true,
       type: 'success',
-      title: 'Target Ditambahkan',
-      message: `Target "${newGoalName.trim()}" (${formatIDR(target)}) siap dipantau.`,
+      title: 'Target Dibuat',
+      message: `Untuk capai ${formatIDR(target)} dalam ${dur} ${newGoalUnit === 'month' ? 'bulan' : 'hari'}, sisihkan minimal ${formatIDR(dailyMin)}/hari.`,
+    });
+  };
+
+  const handleDepositDaily = (goalId: string, goalName: string, amount: number) => {
+    if (amount <= 0) return;
+    if (totalBalance < amount) {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Saldo Tidak Cukup',
+        message: `Total saldo saat ini (${formatIDR(totalBalance)}) kurang dari nominal sisihan ${formatIDR(amount)}.`,
+      });
+      return;
+    }
+    contributeGoal(goalId, amount);
+    setFeedback({
+      visible: true,
+      type: 'success',
+      title: 'Progres Nabung Tercatat',
+      message: `${formatIDR(amount)} berhasil disisihkan dari Total Saldo ke "${goalName}".`,
     });
   };
 
@@ -85,48 +147,90 @@ export default function TargetsScreen() {
     });
   };
 
+  const previewTargetNum = parseInt(newGoalTarget.replace(/\D/g, ''), 10) || 0;
+  const previewDurNum = Math.max(1, parseInt(newGoalDuration.replace(/\D/g, ''), 10) || 1);
+  const previewDays = newGoalUnit === 'month' ? previewDurNum * 30 : previewDurNum;
+  const previewDailyMin = previewTargetNum > 0 ? Math.ceil(previewTargetNum / previewDays) : 0;
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <AppHeader
         title="Target & Cashflow"
-        subtitle="Simulasi pencapaian tabungan"
+        subtitle="Sisihan harian dari total saldo"
       />
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+        {/* Laporan / Pengingat Progres Nabung Hari Ini */}
+        {primaryGoal && primaryPlan && primaryPlan.remaining > 0 && (
+          <FadeSlideIn delay={0}>
+            <View
+              style={[
+                styles.reportBanner,
+                hasSavedToday ? styles.reportBannerDone : styles.reportBannerWarn,
+              ]}
+            >
+              <View style={styles.reportTop}>
+                {hasSavedToday ? (
+                  <Feather name="check-circle" size={16} color={THEME.successText} />
+                ) : (
+                  <LivePulseDot color={THEME.warning} size={9} />
+                )}
+                <Text
+                  style={[
+                    styles.reportTitle,
+                    { color: hasSavedToday ? THEME.successText : THEME.warningText },
+                  ]}
+                >
+                  {hasSavedToday
+                    ? 'Progres Nabung Hari Ini Tercatat'
+                    : 'Belum Ada Progres Nabung Hari Ini'}
+                </Text>
+              </View>
+              <Text
+                style={[
+                  styles.reportDesc,
+                  { color: hasSavedToday ? THEME.successText : THEME.warningText },
+                ]}
+              >
+                {hasSavedToday
+                  ? `Bagus! Kamu sudah menyisihkan untuk target "${primaryGoal.name}" hari ini.`
+                  : `Minimal sisihkan ${formatIDR(primaryPlan.dailyRequired)}/hari dari total saldo agar "${primaryGoal.name}" tercapai tepat waktu.`}
+              </Text>
+            </View>
+          </FadeSlideIn>
+        )}
+
         {/* Primary Goal Card */}
-        {!primaryGoal ? (
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Belum Ada Target Tabungan</Text>
-            <Text style={styles.cardSub}>
-              Buat target pertamamu (misal Dana Darurat atau Beli Gadget) untuk melihat simulasi pencapaiannya.
-            </Text>
-            <Pressable style={styles.modalSaveBtn} onPress={() => setModalVisible(true)}>
-              <Text style={styles.modalSaveText}>+ Buat Target Pertama</Text>
-            </Pressable>
-          </View>
+        {!primaryGoal || !primaryPlan ? (
+          <FadeSlideIn delay={0}>
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Belum Ada Target Tabungan</Text>
+              <Text style={styles.cardSub}>
+                Misal beli FM27 Rp 1.000.000 dalam 2 bulan — aplikasi otomatis menghitung minimal nabung per hari dari total saldo & pemasukanmu.
+              </Text>
+              <ScalePressable style={styles.modalSaveBtn} onPress={() => setModalVisible(true)}>
+                <Text style={styles.modalSaveText}>+ Buat Target Pertama</Text>
+              </ScalePressable>
+            </View>
+          </FadeSlideIn>
         ) : (() => {
-          const sim = simulateGoalMonths(
-            primaryGoal.targetAmount,
-            primaryGoal.currentAmount,
-            monthlySim
-          );
           const pct = Math.min(
             100,
             Math.round((primaryGoal.currentAmount / primaryGoal.targetAmount) * 100)
           );
           return (
-            <FadeSlideIn delay={0}>
+            <FadeSlideIn delay={50}>
               <View style={styles.heroGoalCard}>
                 <View style={styles.goalTop}>
                   <Text style={styles.heroGoalTitle}>{primaryGoal.name}</Text>
                   <View style={styles.pctBadge}>
-                    <Text style={styles.pctBadgeText}>{pct}% tercapai</Text>
+                    <Text style={styles.pctBadgeText}>{pct}%</Text>
                   </View>
                 </View>
 
                 <Text style={styles.heroGoalAmount}>{formatIDR(primaryGoal.currentAmount)}</Text>
                 <Text style={styles.heroGoalTarget}>
                   Target {formatIDR(primaryGoal.targetAmount)} • Kurang{' '}
-                  {formatCompactIDR(sim.remaining)} lagi
+                  {formatCompactIDR(primaryPlan.remaining)} ({primaryPlan.targetDays} hari)
                 </Text>
 
                 <AnimatedProgressBar
@@ -135,16 +239,33 @@ export default function TargetsScreen() {
                   trackColor="rgba(255,255,255,0.2)"
                 />
 
-                <View style={styles.heroGoalFoot}>
-                  <Text style={styles.heroEst}>
-                    Estimasi: {sim.monthsNeeded !== null ? `${sim.monthsNeeded} bulan` : '-'}
-                  </Text>
-                  {sim.remaining > 0 && (
+                {/* Daily Minimum Breakdown */}
+                <View style={styles.dailyBox}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.dailyLabel}>Minimal Nabung / Hari</Text>
+                    <Text style={styles.dailyAmount}>
+                      {formatIDR(primaryPlan.dailyRequired)}
+                    </Text>
+                    <Text style={styles.dailyMeta}>
+                      {primaryPlan.incomeSharePct !== null
+                        ? `≈ ${primaryPlan.incomeSharePct}% dari pemasukan bulan ini`
+                        : `Setara ${formatCompactIDR(primaryPlan.monthlyRequired)}/bln`}
+                    </Text>
+                  </View>
+                  {primaryPlan.remaining > 0 && (
                     <ScalePressable
                       style={styles.quickDepositBtn}
-                      onPress={() => contributeGoal(primaryGoal.id, 100000)}
+                      onPress={() =>
+                        handleDepositDaily(
+                          primaryGoal.id,
+                          primaryGoal.name,
+                          primaryPlan.dailyRequired
+                        )
+                      }
                     >
-                      <Text style={styles.quickDepositText}>+ Setor Rp100rb</Text>
+                      <Text style={styles.quickDepositText}>
+                        Sisihkan {formatCompactIDR(primaryPlan.dailyRequired)}
+                      </Text>
                     </ScalePressable>
                   )}
                 </View>
@@ -154,116 +275,131 @@ export default function TargetsScreen() {
         })()}
 
         {/* Simulasi Tabungan Bulanan */}
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Simulasi Tabungan Bulanan</Text>
-          <Text style={styles.cardSub}>
-            Surplus cashflow bulan ini: {formatIDR(Math.max(0, analytics.netCashflow))}
-          </Text>
-
-          <Text style={styles.fieldLabel}>Setoran per bulan:</Text>
-          <View style={styles.amountBox}>
-            <Text style={styles.rpPrefix}>Rp</Text>
-            <TextInput
-              style={styles.amountInput}
-              keyboardType="numeric"
-              value={String(monthlySim)}
-              onChangeText={(t) => setMonthlySim(parseInt(t.replace(/\D/g, ''), 10) || 0)}
-            />
-          </View>
-
-          <View style={styles.presetRow}>
-            {SIM_PRESETS.map((val) => {
-              const active = monthlySim === val;
-              return (
-                <Pressable
-                  key={val}
-                  style={[styles.presetChip, active && styles.presetChipActive]}
-                  onPress={() => setMonthlySim(val)}
-                >
-                  <Text style={[styles.presetText, active && styles.presetTextActive]}>
-                    {formatCompactIDR(val)}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          {primaryGoal && (
-            <View style={styles.resultBox}>
-              <View>
-                <Text style={styles.resultLabel}>Target tercapai pada</Text>
-                <Text style={styles.resultDate}>
-                  {formatTargetDate(
-                    simulateGoalMonths(
-                      primaryGoal.targetAmount,
-                      primaryGoal.currentAmount,
-                      monthlySim
-                    ).monthsNeeded
-                  )}
-                </Text>
-              </View>
-              <View style={styles.realistisBadge}>
-                <Text style={styles.realistisText}>Realistis</Text>
-              </View>
-            </View>
-          )}
-
-          <ScalePressable
-            style={[styles.modalSaveBtn, { marginTop: 12 }]}
-            onPress={handleApplySavingsTarget}
-          >
-            <Text style={styles.modalSaveText}>
-              Sisihkan ke Safe-to-Spend ({formatCompactIDR(monthlySim)}/bln)
+        <FadeSlideIn delay={100}>
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Simulasi & Sisihan Bulanan</Text>
+            <Text style={styles.cardSub}>
+              Surplus cashflow bulan ini: {formatIDR(Math.max(0, analytics.netCashflow))}
             </Text>
-          </ScalePressable>
-        </View>
+
+            <Text style={styles.fieldLabel}>Kemampuan sisih per bulan:</Text>
+            <View style={styles.amountBox}>
+              <Text style={styles.rpPrefix}>Rp</Text>
+              <TextInput
+                style={styles.amountInput}
+                keyboardType="numeric"
+                value={String(monthlySim)}
+                onChangeText={(t) => setMonthlySim(parseInt(t.replace(/\D/g, ''), 10) || 0)}
+              />
+            </View>
+
+            <View style={styles.presetRow}>
+              {SIM_PRESETS.map((val) => {
+                const active = monthlySim === val;
+                return (
+                  <Pressable
+                    key={val}
+                    style={[styles.presetChip, active && styles.presetChipActive]}
+                    onPress={() => setMonthlySim(val)}
+                  >
+                    <Text style={[styles.presetText, active && styles.presetTextActive]}>
+                      {formatCompactIDR(val)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            {primaryGoal && (
+              <View style={styles.resultBox}>
+                <View>
+                  <Text style={styles.resultLabel}>Estimasi tercapai</Text>
+                  <Text style={styles.resultDate}>
+                    {formatTargetDate(
+                      simulateGoalMonths(
+                        primaryGoal.targetAmount,
+                        primaryGoal.currentAmount,
+                        monthlySim
+                      ).monthsNeeded
+                    )}
+                  </Text>
+                </View>
+                <View style={styles.realistisBadge}>
+                  <Text style={styles.realistisText}>Realistis</Text>
+                </View>
+              </View>
+            )}
+
+            <ScalePressable
+              style={[styles.modalSaveBtn, { marginTop: 12 }]}
+              onPress={handleApplySavingsTarget}
+            >
+              <Text style={styles.modalSaveText}>
+                Sisihkan ke Safe-to-Spend ({formatCompactIDR(monthlySim)}/bln)
+              </Text>
+            </ScalePressable>
+          </View>
+        </FadeSlideIn>
 
         {/* Target Lainnya */}
         {primaryGoal && (
-          <View style={styles.card}>
-            <View style={styles.otherHeaderRow}>
-              <Text style={styles.cardTitle}>Target Lainnya</Text>
-              <ScalePressable style={styles.addSmallBtn} onPress={() => setModalVisible(true)}>
-                <Feather name="plus" size={14} color={THEME.primary} />
-                <Text style={styles.addSmallText}>Tambah</Text>
-              </ScalePressable>
-            </View>
+          <FadeSlideIn delay={140}>
+            <View style={styles.card}>
+              <View style={styles.otherHeaderRow}>
+                <Text style={styles.cardTitle}>Target Lainnya</Text>
+                <ScalePressable style={styles.addSmallBtn} onPress={() => setModalVisible(true)}>
+                  <Feather name="plus" size={14} color={THEME.primary} />
+                  <Text style={styles.addSmallText}>Tambah</Text>
+                </ScalePressable>
+              </View>
 
-            {otherGoals.length === 0 ? (
-              <Text style={styles.emptyOtherText}>Belum ada target tambahan.</Text>
-            ) : (
-              otherGoals.map((g) => {
-                const pct = Math.min(100, Math.round((g.currentAmount / g.targetAmount) * 100));
-                const sim = simulateGoalMonths(g.targetAmount, g.currentAmount, monthlySim);
-                return (
-                  <View key={g.id} style={styles.otherGoalItem}>
-                    <View style={styles.goalTop}>
-                      <Text style={styles.otherGoalName}>{g.name}</Text>
-                      <Text style={styles.otherGoalPct}>{pct}%</Text>
-                    </View>
-                    <View style={styles.progressBg}>
-                      <View
-                        style={[
-                          styles.progressFill,
-                          { width: `${pct}%`, backgroundColor: THEME.primary },
-                        ]}
+              {otherGoals.length === 0 ? (
+                <Text style={styles.emptyOtherText}>Belum ada target tambahan.</Text>
+              ) : (
+                otherGoals.map((g) => {
+                  const pct = Math.min(100, Math.round((g.currentAmount / g.targetAmount) * 100));
+                  const plan = computeDailyGoalPlan(
+                    g.targetAmount,
+                    g.currentAmount,
+                    g.targetDays ?? 30,
+                    g.lastSavedDateISO,
+                    totalBalance,
+                    analytics.monthlyIncome
+                  );
+                  return (
+                    <View key={g.id} style={styles.otherGoalItem}>
+                      <View style={styles.goalTop}>
+                        <Text style={styles.otherGoalName}>{g.name}</Text>
+                        <Text style={styles.otherGoalPct}>{pct}%</Text>
+                      </View>
+                      <AnimatedProgressBar
+                        percentage={pct}
+                        color={THEME.primary}
+                        trackColor={THEME.surfaceMuted}
+                        height={7}
                       />
-                    </View>
-                    <View style={styles.otherGoalFoot}>
-                      <Text style={styles.otherGoalSub}>
-                        {formatCompactIDR(g.currentAmount)} / {formatCompactIDR(g.targetAmount)}
-                      </Text>
-                      <Pressable onPress={() => contributeGoal(g.id, 100000)}>
-                        <Text style={styles.depositLink}>
-                          + Setor 100rb ({sim.monthsNeeded ? `${sim.monthsNeeded} bln` : '-'})
+                      <View style={styles.otherGoalFoot}>
+                        <Text style={styles.otherGoalSub}>
+                          {formatCompactIDR(g.currentAmount)} / {formatCompactIDR(g.targetAmount)} · Min {formatCompactIDR(plan.dailyRequired)}/hr
                         </Text>
-                      </Pressable>
+                        {plan.remaining > 0 && (
+                          <Pressable
+                            onPress={() =>
+                              handleDepositDaily(g.id, g.name, plan.dailyRequired)
+                            }
+                          >
+                            <Text style={styles.depositLink}>
+                              + Sisihkan {formatCompactIDR(plan.dailyRequired)}
+                            </Text>
+                          </Pressable>
+                        )}
+                      </View>
                     </View>
-                  </View>
-                );
-              })
-            )}
-          </View>
+                  );
+                })
+              )}
+            </View>
+          </FadeSlideIn>
         )}
       </ScrollView>
 
@@ -272,27 +408,78 @@ export default function TargetsScreen() {
         <View style={styles.modalOverlay}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={styles.cardTitle}>Tambah Target Tabungan</Text>
+              <Text style={styles.cardTitle}>Buat Target Tabungan</Text>
               <Pressable onPress={() => setModalVisible(false)}>
                 <Feather name="x" size={20} color={THEME.textMuted} />
               </Pressable>
             </View>
+
             <TextInput
               style={styles.modalInput}
-              placeholder="Nama target (misal: Liburan Bali)"
+              placeholder="Nama target (misal: Beli FM27)"
+              placeholderTextColor="#94A3B8"
               value={newGoalName}
               onChangeText={setNewGoalName}
             />
             <TextInput
               style={styles.modalInput}
               keyboardType="numeric"
-              placeholder="Nominal target (Rp)"
+              placeholder="Harga / Nominal target (misal: 1000000)"
+              placeholderTextColor="#94A3B8"
               value={newGoalTarget}
-              onChangeText={setNewGoalTarget}
+              onChangeText={(t) => setNewGoalTarget(t.replace(/\D/g, ''))}
             />
-            <Pressable style={styles.modalSaveBtn} onPress={handleAddGoal}>
+
+            <Text style={styles.fieldLabel}>Target tercapai dalam:</Text>
+            <View style={styles.durationRow}>
+              <TextInput
+                style={[styles.modalInput, { flex: 0.4, textAlign: 'center' }]}
+                keyboardType="numeric"
+                value={newGoalDuration}
+                onChangeText={(t) => setNewGoalDuration(t.replace(/\D/g, ''))}
+                placeholder="2"
+              />
+              <View style={[styles.toggleWrap, { flex: 1 }]}>
+                <Pressable
+                  style={[styles.toggleBtn, newGoalUnit === 'month' && styles.toggleBtnActive]}
+                  onPress={() => {
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    setNewGoalUnit('month');
+                  }}
+                >
+                  <Text
+                    style={[styles.toggleText, newGoalUnit === 'month' && styles.toggleTextActive]}
+                  >
+                    Bulan
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.toggleBtn, newGoalUnit === 'day' && styles.toggleBtnActive]}
+                  onPress={() => {
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    setNewGoalUnit('day');
+                  }}
+                >
+                  <Text
+                    style={[styles.toggleText, newGoalUnit === 'day' && styles.toggleTextActive]}
+                  >
+                    Hari
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {previewDailyMin > 0 && (
+              <View style={styles.previewBox}>
+                <Text style={styles.previewText}>
+                  Minimal nabung: <Text style={{ fontWeight: '800' }}>{formatIDR(previewDailyMin)} / hari</Text>
+                </Text>
+              </View>
+            )}
+
+            <ScalePressable style={styles.modalSaveBtn} onPress={handleAddGoal}>
               <Text style={styles.modalSaveText}>Simpan Target</Text>
-            </Pressable>
+            </ScalePressable>
           </View>
         </View>
       </Modal>
@@ -314,19 +501,33 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 28,
   },
-  addPill: {
+  reportBanner: {
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 14,
+    borderWidth: 1,
+  },
+  reportBannerWarn: {
+    backgroundColor: THEME.warningBg,
+    borderColor: '#FDE68A',
+  },
+  reportBannerDone: {
+    backgroundColor: THEME.successBg,
+    borderColor: '#A7F3D0',
+  },
+  reportTop: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: THEME.primary,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
+    gap: 8,
+    marginBottom: 4,
   },
-  addPillText: {
-    color: '#FFFFFF',
-    fontWeight: '700',
+  reportTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  reportDesc: {
     fontSize: 12,
+    lineHeight: 17,
   },
   heroGoalCard: {
     backgroundColor: THEME.primary,
@@ -342,8 +543,8 @@ const styles = StyleSheet.create({
   },
   heroGoalTitle: {
     color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '700',
+    fontSize: 16,
+    fontWeight: '800',
     flex: 1,
   },
   pctBadge: {
@@ -368,33 +569,36 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 12,
   },
-  heroProgressBg: {
-    height: 8,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  heroProgressFill: {
-    height: '100%',
-    backgroundColor: THEME.onPrimaryContainer,
-    borderRadius: 999,
-  },
-  heroGoalFoot: {
+  dailyBox: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: 12,
+    gap: 10,
+    backgroundColor: 'rgba(0,0,0,0.2)',
+    padding: 12,
+    borderRadius: 14,
+    marginTop: 14,
   },
-  heroEst: {
+  dailyLabel: {
+    color: '#D5F5EF',
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  dailyAmount: {
     color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 16,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  dailyMeta: {
+    color: '#A3FAEF',
+    fontSize: 10,
+    marginTop: 2,
   },
   quickDepositBtn: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
+    paddingVertical: 9,
+    borderRadius: 10,
   },
   quickDepositText: {
     color: THEME.primary,
@@ -424,7 +628,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: THEME.secondary,
-    marginBottom: 8,
+    marginBottom: 6,
   },
   amountBox: {
     flexDirection: 'row',
@@ -546,16 +750,6 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: THEME.primary,
   },
-  progressBg: {
-    height: 7,
-    backgroundColor: THEME.surfaceMuted,
-    borderRadius: 999,
-    overflow: 'hidden',
-  },
-  progressFill: {
-    height: '100%',
-    borderRadius: 999,
-  },
   otherGoalFoot: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -565,6 +759,7 @@ const styles = StyleSheet.create({
   otherGoalSub: {
     fontSize: 11,
     color: THEME.textMuted,
+    flex: 1,
   },
   depositLink: {
     fontSize: 11,
@@ -573,7 +768,7 @@ const styles = StyleSheet.create({
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.4)',
+    backgroundColor: 'rgba(0,0,0,0.45)',
     justifyContent: 'flex-end',
   },
   modalSheet: {
@@ -599,6 +794,45 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     fontSize: 14,
     color: THEME.text,
+  },
+  durationRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  toggleWrap: {
+    flexDirection: 'row',
+    backgroundColor: THEME.surfaceMuted,
+    padding: 4,
+    borderRadius: 12,
+  },
+  toggleBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 9,
+    alignItems: 'center',
+  },
+  toggleBtnActive: {
+    backgroundColor: THEME.surface,
+  },
+  toggleText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.textMuted,
+  },
+  toggleTextActive: {
+    color: THEME.primary,
+    fontWeight: '700',
+  },
+  previewBox: {
+    backgroundColor: '#E6F4F1',
+    padding: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  previewText: {
+    fontSize: 13,
+    color: THEME.primary,
   },
   modalSaveBtn: {
     backgroundColor: THEME.primary,

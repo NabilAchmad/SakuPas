@@ -14,16 +14,26 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   AnimatedProgressBar,
   FadeSlideIn,
+  LivePulseDot,
   ScalePressable,
 } from '../../components/AnimatedViews';
 import { AppHeader } from '../../components/AppHeader';
+import { LocationExpenseCard } from '../../components/LocationExpenseCard';
 import { NotificationAccessCard } from '../../components/NotificationAccessCard';
 import { useFinance } from '../../store/FinanceContext';
 import { THEME } from '../../theme/colors';
-import { formatCompactIDR, formatIDR } from '../../utils/financeEngine';
+import { computeDailyGoalPlan, formatCompactIDR, formatIDR } from '../../utils/financeEngine';
 
 export default function DashboardScreen() {
-  const { totalBalance, setTotalBalance, transactions, categories, analytics } = useFinance();
+  const {
+    totalBalance,
+    setTotalBalance,
+    transactions,
+    categories,
+    analytics,
+    goals,
+    hasSavedToday,
+  } = useFinance();
   const [hideBalances, setHideBalances] = useState(false);
   const [editModalVisible, setEditModalVisible] = useState(false);
   const [balanceInput, setBalanceInput] = useState('');
@@ -44,6 +54,17 @@ export default function DashboardScreen() {
 
   const categoryMap = new Map(categories.map((c) => [c.id, c]));
   const recentTx = transactions.slice(0, 5);
+  const activeGoal = goals.find((g) => g.currentAmount < g.targetAmount);
+  const activeGoalPlan = activeGoal
+    ? computeDailyGoalPlan(
+        activeGoal.targetAmount,
+        activeGoal.currentAmount,
+        activeGoal.targetDays ?? 30,
+        activeGoal.lastSavedDateISO,
+        totalBalance,
+        analytics.monthlyIncome
+      )
+    : null;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -98,6 +119,24 @@ export default function DashboardScreen() {
           <NotificationAccessCard />
         </FadeSlideIn>
 
+        {/* Laporan Harian Nabung (jika ada target aktif & belum setor hari ini) */}
+        {activeGoal && activeGoalPlan && !hasSavedToday && (
+          <FadeSlideIn delay={90}>
+            <ScalePressable
+              style={styles.savingAlertBanner}
+              onPress={() => router.push('/(tabs)/targets')}
+            >
+              <View style={styles.savingAlertLeft}>
+                <LivePulseDot color={THEME.warning} size={8} />
+                <Text style={styles.savingAlertText} numberOfLines={1}>
+                  Belum nabung hari ini · Min {formatCompactIDR(activeGoalPlan.dailyRequired)} ({activeGoal.name})
+                </Text>
+              </View>
+              <Feather name="chevron-right" size={15} color={THEME.warningText} />
+            </ScalePressable>
+          </FadeSlideIn>
+        )}
+
         {/* Safe-to-Spend Hari Ini */}
         <FadeSlideIn delay={120}>
           <View style={styles.card}>
@@ -140,6 +179,11 @@ export default function DashboardScreen() {
               <Text style={styles.safeFootPct}>{dailyRemainPct}% tersisa</Text>
             </View>
           </View>
+        </FadeSlideIn>
+
+        {/* Perkiraan Pengeluaran Live Location */}
+        <FadeSlideIn delay={150}>
+          <LocationExpenseCard safeToSpendToday={analytics.safeToSpendToday} />
         </FadeSlideIn>
 
         {/* Pemasukan vs Pengeluaran */}
@@ -569,5 +613,29 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 14,
+  },
+  savingAlertBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: THEME.warningBg,
+    borderColor: '#FDE68A',
+    borderWidth: 1,
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginBottom: 14,
+  },
+  savingAlertLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flex: 1,
+  },
+  savingAlertText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.warningText,
+    flex: 1,
   },
 });

@@ -1,28 +1,89 @@
 import { Feather } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
 import React, { useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFinance } from '../store/FinanceContext';
 import { THEME } from '../theme/colors';
+import { computeDailyGoalPlan } from '../utils/financeEngine';
+import {
+  requestAppNotificationPermission,
+  sendInstantSavingReminder,
+} from '../utils/savingNotifications';
 import { LivePulseDot, ScalePressable } from './AnimatedViews';
+import { FeedbackModal, FeedbackState } from './FeedbackModal';
 
 export function NotificationAccessCard() {
-  const { notifAccessConfirmed, setNotifAccessConfirmed } = useFinance();
+  const {
+    notifAccessConfirmed,
+    setNotifAccessConfirmed,
+    goals,
+    totalBalance,
+    analytics,
+  } = useFinance();
   const [confirmModalVisible, setConfirmModalVisible] = useState(false);
+  const [feedback, setFeedback] = useState<FeedbackState>({
+    visible: false,
+    type: 'info',
+    title: '',
+    message: '',
+  });
 
-  const handleOpenSettingsAndConfirm = async () => {
-    setNotifAccessConfirmed(true);
+  const activeGoal = goals.find((g) => g.currentAmount < g.targetAmount);
+  const activePlan = activeGoal
+    ? computeDailyGoalPlan(
+        activeGoal.targetAmount,
+        activeGoal.currentAmount,
+        activeGoal.targetDays ?? 30,
+        activeGoal.lastSavedDateISO,
+        totalBalance,
+        analytics.monthlyIncome
+      )
+    : null;
+
+  const handleEnableNotifications = async () => {
+    const granted = await requestAppNotificationPermission();
     setConfirmModalVisible(false);
 
-    if (Platform.OS === 'android') {
-      try {
-        await Linking.sendIntent('android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS');
-        return;
-      } catch {
-        // Fallback to general app settings
-      }
+    if (granted) {
+      setNotifAccessConfirmed(true);
+      setFeedback({
+        visible: true,
+        type: 'success',
+        title: 'Notifikasi Aktif',
+        message: 'SakuPas akan mengirim pengingat ke HP setiap jam 20:00 jika belum ada progres nabung hari itu.',
+      });
+    } else {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Izin Notifikasi Ditolak',
+        message: 'Buka Pengaturan Aplikasi untuk mengizinkan notifikasi SakuPas.',
+      });
     }
-    Linking.openSettings().catch(() => {});
+  };
+
+  const handleTestNotification = async () => {
+    const ok = await sendInstantSavingReminder(
+      activeGoal?.name ?? null,
+      activePlan?.dailyRequired ?? 0
+    );
+    setConfirmModalVisible(false);
+    if (ok) {
+      setNotifAccessConfirmed(true);
+      setFeedback({
+        visible: true,
+        type: 'info',
+        title: 'Notifikasi Dikirim',
+        message: 'Notifikasi pengingat akan muncul di HP dalam 2 detik.',
+      });
+    } else {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Izin Diperlukan',
+        message: 'Aktifkan izin notifikasi terlebih dahulu.',
+      });
+    }
   };
 
   return (
@@ -48,8 +109,8 @@ export function NotificationAccessCard() {
             numberOfLines={1}
           >
             {notifAccessConfirmed
-              ? 'Notifikasi E-Wallet Aktif'
-              : 'Aktifkan Akses Notifikasi E-Wallet'}
+              ? 'Notifikasi Pengingat Nabung Aktif'
+              : 'Aktifkan Notifikasi Pengingat HP'}
           </Text>
         </View>
         <View style={styles.right}>
@@ -59,7 +120,7 @@ export function NotificationAccessCard() {
               { color: notifAccessConfirmed ? THEME.successText : THEME.warningText },
             ]}
           >
-            {notifAccessConfirmed ? 'Kelola' : 'Verifikasi'}
+            {notifAccessConfirmed ? 'Kelola' : 'Aktifkan'}
           </Text>
           <Feather
             name="chevron-right"
@@ -75,22 +136,29 @@ export function NotificationAccessCard() {
             <View style={styles.modalIconWrap}>
               <Feather name="bell" size={24} color={THEME.primary} />
             </View>
-            <Text style={styles.modalTitle}>Konfirmasi Akses Notifikasi</Text>
+            <Text style={styles.modalTitle}>Notifikasi Pengingat HP</Text>
             <Text style={styles.modalDesc}>
-              Izinkan SakuPas membaca notifikasi transaksi dari{' '}
-              <Text style={styles.bold}>semua aplikasi E-Wallet</Text> (ShopeePay, DANA, GoPay, OVO, QRIS).
+              SakuPas akan mengirim notifikasi ke HP-mu setiap malam (20:00) jika kamu belum
+              menyisihkan tabungan hari itu.
             </Text>
 
-            <View style={styles.privacyBox}>
-              <Feather name="lock" size={14} color={THEME.primary} />
-              <Text style={styles.privacyText}>
-                Diproses 100% lokal di HP dan disimpan ke penyimpanan internal aplikasi.
-              </Text>
-            </View>
-
-            <ScalePressable style={styles.confirmBtn} onPress={handleOpenSettingsAndConfirm}>
-              <Text style={styles.confirmBtnText}>Setuju & Buka Pengaturan</Text>
+            <ScalePressable style={styles.confirmBtn} onPress={handleEnableNotifications}>
+              <Text style={styles.confirmBtnText}>Izinkan & Aktifkan Notifikasi</Text>
             </ScalePressable>
+
+            <ScalePressable style={styles.testBtn} onPress={handleTestNotification}>
+              <Text style={styles.testBtnText}>Kirim Test Notifikasi (2 Detik)</Text>
+            </ScalePressable>
+
+            <Pressable
+              style={styles.settingsBtn}
+              onPress={() => {
+                setConfirmModalVisible(false);
+                Linking.openSettings().catch(() => {});
+              }}
+            >
+              <Text style={styles.settingsBtnText}>Buka Pengaturan Aplikasi</Text>
+            </Pressable>
 
             {notifAccessConfirmed && (
               <Pressable
@@ -100,7 +168,7 @@ export function NotificationAccessCard() {
                   setConfirmModalVisible(false);
                 }}
               >
-                <Text style={styles.revokeText}>Nonaktifkan Status</Text>
+                <Text style={styles.revokeText}>Nonaktifkan Pengingat</Text>
               </Pressable>
             )}
 
@@ -113,6 +181,11 @@ export function NotificationAccessCard() {
           </View>
         </View>
       </Modal>
+
+      <FeedbackModal
+        state={feedback}
+        onClose={() => setFeedback((prev) => ({ ...prev, visible: false }))}
+      />
     </>
   );
 }
@@ -188,26 +261,7 @@ const styles = StyleSheet.create({
     color: THEME.textMuted,
     textAlign: 'center',
     lineHeight: 19,
-    marginBottom: 12,
-  },
-  bold: {
-    fontWeight: '700',
-    color: THEME.text,
-  },
-  privacyBox: {
-    flexDirection: 'row',
-    gap: 8,
-    backgroundColor: '#E6F4F1',
-    padding: 12,
-    borderRadius: 12,
     marginBottom: 16,
-    width: '100%',
-  },
-  privacyText: {
-    flex: 1,
-    fontSize: 11,
-    color: THEME.primary,
-    lineHeight: 16,
   },
   confirmBtn: {
     width: '100%',
@@ -222,15 +276,38 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     fontSize: 14,
   },
+  testBtn: {
+    width: '100%',
+    backgroundColor: '#E6F4F1',
+    paddingVertical: 12,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  testBtnText: {
+    color: THEME.primary,
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  settingsBtn: {
+    width: '100%',
+    paddingVertical: 9,
+    alignItems: 'center',
+  },
+  settingsBtnText: {
+    color: THEME.secondary,
+    fontWeight: '600',
+    fontSize: 12,
+  },
   revokeBtn: {
     width: '100%',
-    paddingVertical: 10,
+    paddingVertical: 8,
     alignItems: 'center',
   },
   revokeText: {
     color: THEME.error,
     fontWeight: '600',
-    fontSize: 13,
+    fontSize: 12,
   },
   cancelBtn: {
     width: '100%',

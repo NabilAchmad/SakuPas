@@ -11,8 +11,10 @@ import {
   DEFAULT_BUDGET_RULE,
   DEFAULT_CATEGORIES,
   MonthlyAnalytics,
+  computeDailyGoalPlan,
   computeMonthlyAnalytics,
 } from '../utils/financeEngine';
+import { syncSavingReminderNotification } from '../utils/savingNotifications';
 
 const STORAGE_KEY = '@sakupas_unified_v1';
 
@@ -47,8 +49,9 @@ interface FinanceContextValue {
   addTransaction: (input: AddTransactionInput) => void;
   deleteTransaction: (id: string) => void;
   updateBudgetRule: (rule: Partial<BudgetRule>) => void;
-  addGoal: (name: string, targetAmount: number, currentAmount?: number) => void;
+  addGoal: (name: string, targetAmount: number, targetDays?: number, currentAmount?: number) => void;
   contributeGoal: (goalId: string, amount: number) => void;
+  hasSavedToday: boolean;
   clearAllData: () => void;
 }
 
@@ -140,7 +143,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setBudgetRule((prev) => ({ ...prev, ...rule }));
   };
 
-  const addGoal = (name: string, targetAmount: number, currentAmount = 0) => {
+  const addGoal = (
+    name: string,
+    targetAmount: number,
+    targetDays = 30,
+    currentAmount = 0
+  ) => {
     if (!name.trim() || targetAmount <= 0) return;
     setGoals((prev) => [
       ...prev,
@@ -149,25 +157,68 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         name: name.trim(),
         targetAmount: Math.round(targetAmount),
         currentAmount: Math.round(currentAmount),
+        targetDays: Math.max(1, Math.round(targetDays)),
       },
     ]);
   };
 
   const contributeGoal = (goalId: string, amount: number) => {
     if (amount <= 0) return;
+    const nowISO = new Date().toISOString();
     setGoals((prev) =>
       prev.map((g) =>
-        g.id === goalId ? { ...g, currentAmount: g.currentAmount + Math.round(amount) } : g
+        g.id === goalId
+          ? {
+              ...g,
+              currentAmount: g.currentAmount + Math.round(amount),
+              lastSavedDateISO: nowISO,
+            }
+          : g
       )
     );
     addTransaction({
       type: 'expense',
       amount,
       categoryId: 'saving_tx',
-      note: 'Setor Target Tabungan',
+      note: 'Sisihkan Target Tabungan',
       source: 'manual',
     });
   };
+
+  const hasSavedToday = useMemo(() => {
+    const now = new Date();
+    return goals.some((g) => {
+      if (!g.lastSavedDateISO) return false;
+      const d = new Date(g.lastSavedDateISO);
+      return (
+        d.getFullYear() === now.getFullYear() &&
+        d.getMonth() === now.getMonth() &&
+        d.getDate() === now.getDate()
+      );
+    });
+  }, [goals]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    const activeGoal = goals.find((g) => g.currentAmount < g.targetAmount);
+    const plan = activeGoal
+      ? computeDailyGoalPlan(
+          activeGoal.targetAmount,
+          activeGoal.currentAmount,
+          activeGoal.targetDays ?? 30,
+          activeGoal.lastSavedDateISO,
+          totalBalance,
+          analytics.monthlyIncome
+        )
+      : null;
+
+    syncSavingReminderNotification(
+      activeGoal?.name ?? null,
+      plan?.dailyRequired ?? 0,
+      hasSavedToday,
+      notifAccessConfirmed
+    );
+  }, [isHydrated, goals, totalBalance, analytics.monthlyIncome, hasSavedToday, notifAccessConfirmed]);
 
   const clearAllData = () => {
     setTotalBalanceState(0);
@@ -195,6 +246,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         updateBudgetRule,
         addGoal,
         contributeGoal,
+        hasSavedToday,
         clearAllData,
       }}
     >
