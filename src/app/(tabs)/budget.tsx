@@ -1,0 +1,382 @@
+import React, { useState } from 'react';
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { AppHeader } from '../../components/AppHeader';
+import { useFinance } from '../../store/FinanceContext';
+import { THEME } from '../../theme/colors';
+import { BudgetBucket } from '../../types/finance';
+import { formatIDR } from '../../utils/financeEngine';
+
+const BUCKET_DESC: Record<BudgetBucket, string> = {
+  needs: 'Makan pokok, kos, listrik, transport',
+  wants: 'Ngopi, belanja online, hiburan',
+  savings: 'Otomatis disisihkan di awal bulan',
+};
+
+const STATUS_STYLE = {
+  aman: { bg: THEME.successBg, text: THEME.successText, bar: THEME.success, label: 'Aman' },
+  waspada: { bg: THEME.warningBg, text: THEME.warningText, bar: THEME.warning, label: 'Waspada' },
+  overbudget: { bg: THEME.errorBg, text: THEME.errorText, bar: THEME.error, label: 'Overbudget' },
+};
+
+export default function BudgetScreen() {
+  const { budgetRule, updateBudgetRule, analytics } = useFinance();
+
+  const [mode, setMode] = useState<'503020' | 'custom'>(
+    budgetRule.needsPct === 50 && budgetRule.wantsPct === 30 ? '503020' : 'custom'
+  );
+  const [limitInput, setLimitInput] = useState(String(budgetRule.monthlyBudgetLimit));
+  const [needsInput, setNeedsInput] = useState(String(budgetRule.needsPct));
+  const [wantsInput, setWantsInput] = useState(String(budgetRule.wantsPct));
+  const [savingsInput, setSavingsInput] = useState(String(budgetRule.savingsPct));
+
+  const handleSelect503020 = () => {
+    setMode('503020');
+    setNeedsInput('50');
+    setWantsInput('30');
+    setSavingsInput('20');
+    updateBudgetRule({ needsPct: 50, wantsPct: 30, savingsPct: 20 });
+  };
+
+  const handleSaveCustom = () => {
+    const limit = parseInt(limitInput.replace(/\D/g, ''), 10);
+    const n = parseInt(needsInput, 10) || 0;
+    const w = parseInt(wantsInput, 10) || 0;
+    const s = parseInt(savingsInput, 10) || 0;
+    if (Number.isNaN(limit) || limit <= 0) {
+      Alert.alert('Input Invalid', 'Masukkan batas budget bulanan yang valid.');
+      return;
+    }
+    if (n + w + s !== 100) {
+      Alert.alert('Persentase Harus 100%', `Total saat ini ${n + w + s}%. Pastikan jumlahnya 100%.`);
+      return;
+    }
+    updateBudgetRule({
+      monthlyBudgetLimit: limit,
+      needsPct: n,
+      wantsPct: w,
+      savingsPct: s,
+    });
+    Alert.alert('Tersimpan', 'Aturan budget bulanan berhasil diperbarui.');
+  };
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <AppHeader
+        title="Alokasi Budget"
+        subtitle={`Batas Bulanan: ${formatIDR(budgetRule.monthlyBudgetLimit)}`}
+      />
+      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+
+        {/* 50/30/20 vs Custom Toggle */}
+        <View style={styles.toggleWrap}>
+          <Pressable
+            style={[styles.toggleBtn, mode === '503020' && styles.toggleBtnActive]}
+            onPress={handleSelect503020}
+          >
+            <Text style={[styles.toggleText, mode === '503020' && styles.toggleTextActive]}>
+              50 / 30 / 20
+            </Text>
+          </Pressable>
+          <Pressable
+            style={[styles.toggleBtn, mode === 'custom' && styles.toggleBtnActive]}
+            onPress={() => setMode('custom')}
+          >
+            <Text style={[styles.toggleText, mode === 'custom' && styles.toggleTextActive]}>
+              Custom
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* Budget Limit & Custom Percentages */}
+        <View style={styles.card}>
+          <Text style={styles.fieldLabel}>Batas Pengeluaran Bulanan (Rp)</Text>
+          <View style={styles.limitRow}>
+            <TextInput
+              style={styles.input}
+              keyboardType="numeric"
+              value={limitInput}
+              onChangeText={setLimitInput}
+              placeholder="3500000"
+            />
+            <Pressable style={styles.saveBtn} onPress={handleSaveCustom}>
+              <Text style={styles.saveBtnText}>Terapkan</Text>
+            </Pressable>
+          </View>
+
+          {mode === 'custom' && (
+            <View style={styles.pctRow}>
+              <View style={styles.pctCol}>
+                <Text style={styles.pctLabel}>Needs (%)</Text>
+                <TextInput
+                  style={styles.pctInput}
+                  keyboardType="numeric"
+                  value={needsInput}
+                  onChangeText={setNeedsInput}
+                />
+              </View>
+              <View style={styles.pctCol}>
+                <Text style={styles.pctLabel}>Wants (%)</Text>
+                <TextInput
+                  style={styles.pctInput}
+                  keyboardType="numeric"
+                  value={wantsInput}
+                  onChangeText={setWantsInput}
+                />
+              </View>
+              <View style={styles.pctCol}>
+                <Text style={styles.pctLabel}>Savings (%)</Text>
+                <TextInput
+                  style={styles.pctInput}
+                  keyboardType="numeric"
+                  value={savingsInput}
+                  onChangeText={setSavingsInput}
+                />
+              </View>
+            </View>
+          )}
+        </View>
+
+        {/* 3 Bucket Cards */}
+        {(['needs', 'wants', 'savings'] as BudgetBucket[]).map((bucket) => {
+          const info = analytics.bucketStatus[bucket];
+          const st = STATUS_STYLE[info.status];
+          const pctUsed = Math.round(info.ratio * 100);
+          const pctFill = Math.min(100, pctUsed);
+          const remaining = info.limit - info.spent;
+          const pctConfig =
+            bucket === 'needs'
+              ? budgetRule.needsPct
+              : bucket === 'wants'
+              ? budgetRule.wantsPct
+              : budgetRule.savingsPct;
+
+          return (
+            <View key={bucket} style={styles.card}>
+              <View style={styles.bucketTop}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.bucketTitle}>
+                    {info.label.split(' (')[0]} ({pctConfig}%)
+                  </Text>
+                  <Text style={styles.bucketDesc}>{BUCKET_DESC[bucket]}</Text>
+                </View>
+                <View style={[styles.badge, { backgroundColor: st.bg }]}>
+                  <Text style={[styles.badgeText, { color: st.text }]}>{st.label}</Text>
+                </View>
+              </View>
+
+              <View style={styles.amountRow}>
+                <Text style={styles.spentVal}>{formatIDR(info.spent)}</Text>
+                <Text style={styles.limitVal}>dari {formatIDR(info.limit)}</Text>
+              </View>
+
+              <View style={styles.progressBg}>
+                <View
+                  style={[styles.progressFill, { width: `${pctFill}%`, backgroundColor: st.bar }]}
+                />
+              </View>
+
+              <View style={styles.bucketFoot}>
+                <Text style={styles.footText}>{pctUsed}% terpakai</Text>
+                <Text
+                  style={[
+                    styles.footText,
+                    { color: remaining < 0 ? THEME.error : THEME.primary, fontWeight: '700' },
+                  ]}
+                >
+                  {remaining < 0
+                    ? `Over ${formatIDR(Math.abs(remaining))}`
+                    : `Sisa ${formatIDR(remaining)}`}
+                </Text>
+              </View>
+            </View>
+          );
+        })}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    backgroundColor: THEME.background,
+  },
+  container: {
+    padding: 16,
+    paddingBottom: 28,
+  },
+  header: {
+    marginBottom: 14,
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: THEME.text,
+  },
+  subtitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.primary,
+    marginTop: 2,
+  },
+  toggleWrap: {
+    flexDirection: 'row',
+    backgroundColor: THEME.surfaceMuted,
+    padding: 4,
+    borderRadius: 12,
+    marginBottom: 14,
+  },
+  toggleBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 9,
+    alignItems: 'center',
+  },
+  toggleBtnActive: {
+    backgroundColor: THEME.surface,
+  },
+  toggleText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.textMuted,
+  },
+  toggleTextActive: {
+    color: THEME.primary,
+    fontWeight: '700',
+  },
+  card: {
+    backgroundColor: THEME.surface,
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    marginBottom: 14,
+  },
+  fieldLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.secondary,
+    marginBottom: 8,
+  },
+  limitRow: {
+    flexDirection: 'row',
+    gap: 8,
+    alignItems: 'center',
+  },
+  input: {
+    flex: 1,
+    backgroundColor: THEME.background,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    fontWeight: '700',
+    color: THEME.text,
+  },
+  saveBtn: {
+    backgroundColor: THEME.primary,
+    paddingHorizontal: 16,
+    paddingVertical: 11,
+    borderRadius: 10,
+  },
+  saveBtnText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 13,
+  },
+  pctRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+  },
+  pctCol: {
+    flex: 1,
+  },
+  pctLabel: {
+    fontSize: 11,
+    color: THEME.textMuted,
+    marginBottom: 4,
+  },
+  pctInput: {
+    backgroundColor: THEME.background,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+    fontWeight: '700',
+    color: THEME.text,
+    textAlign: 'center',
+  },
+  bucketTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    marginBottom: 10,
+  },
+  bucketTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: THEME.text,
+  },
+  bucketDesc: {
+    fontSize: 11,
+    color: THEME.textMuted,
+    marginTop: 2,
+  },
+  badge: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  badgeText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  amountRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 6,
+    marginBottom: 8,
+  },
+  spentVal: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: THEME.text,
+  },
+  limitVal: {
+    fontSize: 12,
+    color: THEME.textMuted,
+  },
+  progressBg: {
+    height: 8,
+    backgroundColor: THEME.surfaceMuted,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 999,
+  },
+  bucketFoot: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  footText: {
+    fontSize: 11,
+    color: THEME.textMuted,
+  },
+});
