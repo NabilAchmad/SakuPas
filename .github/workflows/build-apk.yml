@@ -38,8 +38,16 @@ jobs:
         working-directory: android
         run: ./gradlew assembleRelease
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk SakuPas.apk
+      - name: Sign APK for Android installation
+        run: |
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          KEYSTORE="android/app/debug.keystore"
+          if [ ! -f "$KEYSTORE" ]; then
+            keytool -genkey -v -keystore "$KEYSTORE" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=SakuPas,O=Android,C=ID"
+          fi
+          "$BUILD_TOOLS/zipalign" -f -p 4 android/app/build/outputs/apk/release/app-release.apk SakuPas-aligned.apk
+          "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out SakuPas.apk SakuPas-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify SakuPas.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
