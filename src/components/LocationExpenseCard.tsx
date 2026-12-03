@@ -2,6 +2,7 @@ import { Feather } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import React, { useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { useFinance } from '../store/FinanceContext';
 import { THEME } from '../theme/colors';
 import { formatCompactIDR, formatIDR } from '../utils/financeEngine';
 import {
@@ -9,15 +10,23 @@ import {
   estimateDailyExpenseByLocation,
 } from '../utils/locationExpenseEstimator';
 import { ScalePressable } from './AnimatedViews';
+import { FeedbackModal, FeedbackState } from './FeedbackModal';
 
 interface LocationExpenseCardProps {
   safeToSpendToday: number;
 }
 
 export function LocationExpenseCard({ safeToSpendToday }: LocationExpenseCardProps) {
+  const { updateBudgetRule } = useFinance();
   const [loading, setLoading] = useState(false);
   const [estimate, setEstimate] = useState<LocationExpenseEstimate | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<FeedbackState>({
+    visible: false,
+    type: 'success',
+    title: '',
+    message: '',
+  });
 
   const handleDetectLocation = async () => {
     setLoading(true);
@@ -54,6 +63,18 @@ export function LocationExpenseCard({ safeToSpendToday }: LocationExpenseCardPro
 
   const budgetCoversLocation =
     estimate && safeToSpendToday >= estimate.dailyEstimate;
+
+  const handleApplyLocationBudget = () => {
+    if (!estimate) return;
+    const monthlyLimit = estimate.dailyEstimate * 30;
+    updateBudgetRule({ monthlyBudgetLimit: monthlyLimit });
+    setFeedback({
+      visible: true,
+      type: 'success',
+      title: 'Budget Diset Sesuai Lokasi',
+      message: `Batas budget bulanan diperbarui ke ${formatIDR(monthlyLimit)} (${formatIDR(estimate.dailyEstimate)}/hari untuk wilayah ${estimate.cityLabel}).`,
+    });
+  };
 
   return (
     <View style={styles.card}>
@@ -119,8 +140,20 @@ export function LocationExpenseCard({ safeToSpendToday }: LocationExpenseCardPro
                 : `Safe-to-Spend (${formatCompactIDR(safeToSpendToday)}) lebih ketat dari rata-rata ${estimate.cityLabel}.`}
             </Text>
           </View>
+
+          <ScalePressable style={styles.applyBtn} onPress={handleApplyLocationBudget}>
+            <Feather name="check" size={14} color={THEME.primary} />
+            <Text style={styles.applyBtnText}>
+              Terapkan ke Budget ({formatCompactIDR(estimate.dailyEstimate * 30)}/bln)
+            </Text>
+          </ScalePressable>
         </View>
       )}
+
+      <FeedbackModal
+        state={feedback}
+        onClose={() => setFeedback((prev) => ({ ...prev, visible: false }))}
+      />
     </View>
   );
 }
@@ -216,5 +249,20 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
     lineHeight: 16,
+  },
+  applyBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#E6F4F1',
+    paddingVertical: 10,
+    borderRadius: 10,
+    marginTop: 10,
+  },
+  applyBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.primary,
   },
 });

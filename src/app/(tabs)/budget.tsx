@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   LayoutAnimation,
   Platform,
@@ -49,6 +49,10 @@ export default function BudgetScreen() {
   const [limitInput, setLimitInput] = useState(
     formatNumberInput(String(budgetRule.monthlyBudgetLimit))
   );
+
+  useEffect(() => {
+    setLimitInput(formatNumberInput(String(budgetRule.monthlyBudgetLimit)));
+  }, [budgetRule.monthlyBudgetLimit]);
   const [needsInput, setNeedsInput] = useState(String(budgetRule.needsPct));
   const [wantsInput, setWantsInput] = useState(String(budgetRule.wantsPct));
   const [savingsInput, setSavingsInput] = useState(String(budgetRule.savingsPct));
