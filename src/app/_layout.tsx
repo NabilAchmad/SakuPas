@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
@@ -87,6 +88,9 @@ function BrandedSplashGate({ children }: { children: React.ReactNode }) {
               <Text style={styles.loadingLabel}>Menyiapkan data keuangan...</Text>
             </View>
           </Animated.View>
+          <Text style={styles.splashVersion}>
+            v{Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '1.0.3'}
+          </Text>
         </Animated.View>
       )}
     </View>
@@ -176,5 +180,13 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: THEME.textMuted,
     fontWeight: '600',
+  },
+  splashVersion: {
+    position: 'absolute',
+    bottom: 36,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#94A3B8',
+    letterSpacing: 0.4,
   },
 });

@@ -40,7 +40,8 @@ export function UpdateChecker() {
 
   useEffect(() => {
     let active = true;
-    const currentVersion = Constants.expoConfig?.version ?? '1.0.0';
+    const currentVersion =
+      Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '1.0.0';
 
     (async () => {
       try {

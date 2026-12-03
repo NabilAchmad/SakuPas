@@ -19,6 +19,7 @@ export interface Transaction {
   dateISO: string;
   source: 'manual' | 'ocr' | 'notif';
   ewalletLabel?: string;
+  isSavingsUsage?: boolean;
 }
 
 export interface BudgetRule {

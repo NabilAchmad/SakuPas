@@ -164,6 +164,7 @@ export function computeMonthlyAnalytics(
   const categoryTotals = new Map<string, number>();
 
   for (const tx of transactions) {
+    if (tx.isSavingsUsage) continue;
     const d = new Date(tx.dateISO);
     if (d.getFullYear() !== year || d.getMonth() !== month) continue;
 

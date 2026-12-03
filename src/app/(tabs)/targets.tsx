@@ -44,6 +44,7 @@ export default function TargetsScreen() {
     goals,
     addGoal,
     contributeGoal,
+    withdrawGoal,
     analytics,
     budgetRule,
     updateBudgetRule,
@@ -60,6 +61,11 @@ export default function TargetsScreen() {
   const [newGoalTarget, setNewGoalTarget] = useState('');
   const [newGoalDuration, setNewGoalDuration] = useState('2');
   const [newGoalUnit, setNewGoalUnit] = useState<'month' | 'day'>('month');
+
+  // Withdraw / use saved goal money modal
+  const [withdrawGoalId, setWithdrawGoalId] = useState<string | null>(null);
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawReason, setWithdrawReason] = useState('');
 
   const [feedback, setFeedback] = useState<FeedbackState>({
     visible: false,
@@ -147,6 +153,50 @@ export default function TargetsScreen() {
       type: 'success',
       title: 'Rencana Nabung Aktif',
       message: `${formatIDR(monthlySim)}/bln disisihkan. Batas Safe-to-Spend harian di Beranda otomatis menyesuaikan.`,
+    });
+  };
+
+  const handleConfirmWithdraw = () => {
+    if (!withdrawGoalId) return;
+    const goal = goals.find((g) => g.id === withdrawGoalId);
+    const amt = parseNumberInput(withdrawAmount);
+    if (amt <= 0) {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Nominal Kosong',
+        message: 'Masukkan nominal uang tabungan yang terpakai.',
+      });
+      return;
+    }
+    if (goal && amt > goal.currentAmount) {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Melebihi Tabungan',
+        message: `Saldo tersisih untuk "${goal.name}" hanya ${formatIDR(goal.currentAmount)}.`,
+      });
+      return;
+    }
+    if (!withdrawReason.trim()) {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Alasan Wajib Diisi',
+        message: 'Tuliskan alasan kenapa uang tabungan ini terpakai.',
+      });
+      return;
+    }
+
+    withdrawGoal(withdrawGoalId, amt, withdrawReason);
+    setWithdrawGoalId(null);
+    setWithdrawAmount('');
+    setWithdrawReason('');
+    setFeedback({
+      visible: true,
+      type: 'info',
+      title: 'Penggunaan Tabungan Dicatat',
+      message: `${formatIDR(amt)} dicatat terpakai dari tabungan dan masuk ke Riwayat Transaksi.`,
     });
   };
 
@@ -255,22 +305,36 @@ export default function TargetsScreen() {
                         : `Setara ${formatCompactIDR(primaryPlan.monthlyRequired)}/bln`}
                     </Text>
                   </View>
-                  {primaryPlan.remaining > 0 && (
-                    <ScalePressable
-                      style={styles.quickDepositBtn}
-                      onPress={() =>
-                        handleDepositDaily(
-                          primaryGoal.id,
-                          primaryGoal.name,
-                          primaryPlan.dailyRequired
-                        )
-                      }
-                    >
-                      <Text style={styles.quickDepositText}>
-                        Sisihkan {formatCompactIDR(primaryPlan.dailyRequired)}
-                      </Text>
-                    </ScalePressable>
-                  )}
+                  <View style={{ gap: 6 }}>
+                    {primaryPlan.remaining > 0 && (
+                      <ScalePressable
+                        style={styles.quickDepositBtn}
+                        onPress={() =>
+                          handleDepositDaily(
+                            primaryGoal.id,
+                            primaryGoal.name,
+                            primaryPlan.dailyRequired
+                          )
+                        }
+                      >
+                        <Text style={styles.quickDepositText}>
+                          Sisihkan {formatCompactIDR(primaryPlan.dailyRequired)}
+                        </Text>
+                      </ScalePressable>
+                    )}
+                    {primaryGoal.currentAmount > 0 && (
+                      <Pressable
+                        style={styles.withdrawSmallBtn}
+                        onPress={() => {
+                          setWithdrawGoalId(primaryGoal.id);
+                          setWithdrawAmount('');
+                          setWithdrawReason('');
+                        }}
+                      >
+                        <Text style={styles.withdrawSmallText}>Pakai Tabungan</Text>
+                      </Pressable>
+                    )}
+                  </View>
                 </View>
               </View>
             </FadeSlideIn>
@@ -385,17 +449,32 @@ export default function TargetsScreen() {
                         <Text style={styles.otherGoalSub}>
                           {formatCompactIDR(g.currentAmount)} / {formatCompactIDR(g.targetAmount)} · Min {formatCompactIDR(plan.dailyRequired)}/hr
                         </Text>
-                        {plan.remaining > 0 && (
-                          <Pressable
-                            onPress={() =>
-                              handleDepositDaily(g.id, g.name, plan.dailyRequired)
-                            }
-                          >
-                            <Text style={styles.depositLink}>
-                              + Sisihkan {formatCompactIDR(plan.dailyRequired)}
-                            </Text>
-                          </Pressable>
-                        )}
+                        <View style={{ flexDirection: 'row', gap: 10 }}>
+                          {g.currentAmount > 0 && (
+                            <Pressable
+                              onPress={() => {
+                                setWithdrawGoalId(g.id);
+                                setWithdrawAmount('');
+                                setWithdrawReason('');
+                              }}
+                            >
+                              <Text style={[styles.depositLink, { color: THEME.error }]}>
+                                Pakai
+                              </Text>
+                            </Pressable>
+                          )}
+                          {plan.remaining > 0 && (
+                            <Pressable
+                              onPress={() =>
+                                handleDepositDaily(g.id, g.name, plan.dailyRequired)
+                              }
+                            >
+                              <Text style={styles.depositLink}>
+                                + {formatCompactIDR(plan.dailyRequired)}
+                              </Text>
+                            </Pressable>
+                          )}
+                        </View>
                       </View>
                     </View>
                   );
@@ -485,6 +564,48 @@ export default function TargetsScreen() {
 
             <ScalePressable style={styles.modalSaveBtn} onPress={handleAddGoal}>
               <Text style={styles.modalSaveText}>Simpan Target</Text>
+            </ScalePressable>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Modal Pakai Uang Tabungan */}
+      <Modal visible={withdrawGoalId !== null} transparent animationType="slide">
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.cardTitle}>Catat Pengeluaran Tabungan</Text>
+              <Pressable onPress={() => setWithdrawGoalId(null)}>
+                <Feather name="x" size={20} color={THEME.textMuted} />
+              </Pressable>
+            </View>
+            <Text style={styles.cardSub}>
+              Uang tabungan yang terpakai akan mengurangi target dan dicatat ke Riwayat.
+            </Text>
+            <TextInput
+              style={styles.modalInput}
+              keyboardType="numeric"
+              placeholder="Nominal terpakai (Rp)"
+              placeholderTextColor="#94A3B8"
+              value={withdrawAmount}
+              onChangeText={(t) => setWithdrawAmount(formatNumberInput(t))}
+              autoFocus
+            />
+            <TextInput
+              style={styles.modalInput}
+              placeholder="Alasan terpakai (misal: Keperluan mendadak / servis)"
+              placeholderTextColor="#94A3B8"
+              value={withdrawReason}
+              onChangeText={setWithdrawReason}
+            />
+            <ScalePressable
+              style={[styles.modalSaveBtn, { backgroundColor: THEME.error }]}
+              onPress={handleConfirmWithdraw}
+            >
+              <Text style={styles.modalSaveText}>Catat Pengeluaran Tabungan</Text>
             </ScalePressable>
           </View>
         </KeyboardAvoidingView>
@@ -610,6 +731,18 @@ const styles = StyleSheet.create({
     color: THEME.primary,
     fontSize: 11,
     fontWeight: '800',
+  },
+  withdrawSmallBtn: {
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  withdrawSmallText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '700',
   },
   card: {
     backgroundColor: THEME.surface,

@@ -51,6 +51,7 @@ interface FinanceContextValue {
   updateBudgetRule: (rule: Partial<BudgetRule>) => void;
   addGoal: (name: string, targetAmount: number, targetDays?: number, currentAmount?: number) => void;
   contributeGoal: (goalId: string, amount: number) => void;
+  withdrawGoal: (goalId: string, amount: number, reason: string) => void;
   hasSavedToday: boolean;
   clearAllData: () => void;
 }
@@ -134,6 +135,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     if (!target) return;
 
     setTransactions((prev) => prev.filter((t) => t.id !== id));
+    if (target.isSavingsUsage) return;
+
     setTotalBalanceState((prev) =>
       target.type === 'income' ? prev - target.amount : prev + target.amount
     );
@@ -183,6 +186,34 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       note: 'Sisihkan Target Tabungan',
       source: 'manual',
     });
+  };
+
+  const withdrawGoal = (goalId: string, amount: number, reason: string) => {
+    if (amount <= 0) return;
+    const cleanAmount = Math.round(amount);
+    const goal = goals.find((g) => g.id === goalId);
+    const goalLabel = goal?.name ?? 'Tabungan';
+
+    setGoals((prev) =>
+      prev.map((g) =>
+        g.id === goalId
+          ? { ...g, currentAmount: Math.max(0, g.currentAmount - cleanAmount) }
+          : g
+      )
+    );
+
+    const newTx: Transaction = {
+      id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type: 'expense',
+      amount: cleanAmount,
+      categoryId: 'saving_tx',
+      note: `Pakai Tabungan (${goalLabel}): ${reason.trim()}`,
+      dateISO: new Date().toISOString(),
+      source: 'manual',
+      isSavingsUsage: true,
+    };
+
+    setTransactions((prev) => [newTx, ...prev]);
   };
 
   const hasSavedToday = useMemo(() => {
@@ -246,6 +277,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         updateBudgetRule,
         addGoal,
         contributeGoal,
+        withdrawGoal,
         hasSavedToday,
         clearAllData,
       }}

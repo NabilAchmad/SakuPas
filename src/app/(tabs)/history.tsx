@@ -1,15 +1,38 @@
 import { Feather } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScalePressable } from '../../components/AnimatedViews';
 import { AppHeader } from '../../components/AppHeader';
+import { FeedbackModal, FeedbackState } from '../../components/FeedbackModal';
 import { useFinance } from '../../store/FinanceContext';
 import { THEME } from '../../theme/colors';
+import { Transaction } from '../../types/finance';
 import { formatIDR } from '../../utils/financeEngine';
 
 export default function HistoryScreen() {
   const { transactions, categories, deleteTransaction, clearAllData } = useFinance();
   const [filterType, setFilterType] = useState<'all' | 'expense' | 'income'>('all');
+
+  const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
+  const [deleteReason, setDeleteReason] = useState('');
+  const [feedback, setFeedback] = useState<FeedbackState>({
+    visible: false,
+    type: 'info',
+    title: '',
+    message: '',
+  });
 
   const categoryMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
@@ -18,18 +41,37 @@ export default function HistoryScreen() {
     return transactions.filter((t) => t.type === filterType);
   }, [transactions, filterType]);
 
-  const confirmDelete = (id: string, note: string) => {
-    Alert.alert('Hapus Transaksi?', `Transaksi "${note}" akan dihapus dan total saldo dikoreksi.`, [
-      { text: 'Batal', style: 'cancel' },
-      { text: 'Hapus', style: 'destructive', onPress: () => deleteTransaction(id) },
-    ]);
+  const handleConfirmDelete = () => {
+    if (!deletingTx) return;
+    if (!deleteReason.trim()) {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Alasan Wajib Diisi',
+        message: 'Masukkan alasan kenapa catatan transaksi ini dihapus.',
+      });
+      return;
+    }
+    deleteTransaction(deletingTx.id);
+    setDeletingTx(null);
+    setDeleteReason('');
+    setFeedback({
+      visible: true,
+      type: 'success',
+      title: 'Transaksi Dihapus',
+      message: 'Catatan transaksi dihapus dan total saldo telah disesuaikan.',
+    });
   };
 
   const confirmReset = () => {
-    Alert.alert('Hapus Semua Data?', 'Total saldo, riwayat transaksi, dan target akan dikosongkan ke Rp 0.', [
-      { text: 'Batal', style: 'cancel' },
-      { text: 'Hapus Semua', style: 'destructive', onPress: clearAllData },
-    ]);
+    Alert.alert(
+      'Hapus Semua Data?',
+      'Total saldo, riwayat transaksi, dan target akan dikosongkan ke Rp 0.',
+      [
+        { text: 'Batal', style: 'cancel' },
+        { text: 'Hapus Semua', style: 'destructive', onPress: clearAllData },
+      ]
+    );
   };
 
   return (
@@ -83,27 +125,42 @@ export default function HistoryScreen() {
           return (
             <Pressable
               style={styles.txCard}
-              onLongPress={() => confirmDelete(item.id, item.note)}
+              onLongPress={() => {
+                setDeletingTx(item);
+                setDeleteReason('');
+              }}
             >
               <View
                 style={[
                   styles.txIcon,
-                  { backgroundColor: isIncome ? THEME.successBg : '#FEF2F2' },
+                  {
+                    backgroundColor: item.isSavingsUsage
+                      ? THEME.warningBg
+                      : isIncome
+                      ? THEME.successBg
+                      : '#FEF2F2',
+                  },
                 ]}
               >
                 <Feather
                   name={(cat?.icon ?? 'circle') as keyof typeof Feather.glyphMap}
                   size={18}
-                  color={isIncome ? THEME.success : THEME.error}
+                  color={
+                    item.isSavingsUsage
+                      ? THEME.warning
+                      : isIncome
+                      ? THEME.success
+                      : THEME.error
+                  }
                 />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.txNote} numberOfLines={1}>
+                <Text style={styles.txNote} numberOfLines={2}>
                   {item.note}
                 </Text>
                 <Text style={styles.txMeta}>
                   {dateLabel} · {item.ewalletLabel ? `${item.ewalletLabel} · ` : ''}
-                  {cat?.label ?? ''}
+                  {item.isSavingsUsage ? 'Dari Tabungan' : cat?.label ?? ''}
                   {item.source === 'ocr' ? ' · Scan Struk' : ''}
                 </Text>
               </View>
@@ -117,13 +174,57 @@ export default function HistoryScreen() {
                   {isIncome ? '+' : '-'}
                   {formatIDR(item.amount)}
                 </Text>
-                <Pressable onPress={() => confirmDelete(item.id, item.note)} hitSlop={8}>
-                  <Feather name="trash-2" size={13} color="#94A3B8" />
+                <Pressable
+                  onPress={() => {
+                    setDeletingTx(item);
+                    setDeleteReason('');
+                  }}
+                  hitSlop={8}
+                >
+                  <Feather name="trash-2" size={14} color="#94A3B8" />
                 </Pressable>
               </View>
             </Pressable>
           );
         }}
+      />
+
+      {/* Modal Hapus Transaksi dengan Alasan (alasan tidak disimpan ke riwayat) */}
+      <Modal visible={deletingTx !== null} transparent animationType="slide">
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Hapus Catatan Transaksi</Text>
+              <Pressable onPress={() => setDeletingTx(null)}>
+                <Feather name="x" size={20} color={THEME.textMuted} />
+              </Pressable>
+            </View>
+            {deletingTx && (
+              <Text style={styles.modalSub}>
+                Menghapus "{deletingTx.note}" ({formatIDR(deletingTx.amount)}).
+              </Text>
+            )}
+            <TextInput
+              style={styles.reasonInput}
+              placeholder="Alasan dihapus (misal: Salah nominal / duplikat)"
+              placeholderTextColor="#94A3B8"
+              value={deleteReason}
+              onChangeText={setDeleteReason}
+              autoFocus
+            />
+            <ScalePressable style={styles.deleteConfirmBtn} onPress={handleConfirmDelete}>
+              <Text style={styles.deleteConfirmText}>Hapus Transaksi</Text>
+            </ScalePressable>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <FeedbackModal
+        state={feedback}
+        onClose={() => setFeedback((prev) => ({ ...prev, visible: false }))}
       />
     </SafeAreaView>
   );
@@ -219,5 +320,54 @@ const styles = StyleSheet.create({
   txAmount: {
     fontSize: 13,
     fontWeight: '800',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: THEME.surface,
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    padding: 20,
+    paddingBottom: 32,
+    gap: 10,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: THEME.text,
+  },
+  modalSub: {
+    fontSize: 12,
+    color: THEME.textMuted,
+  },
+  reasonInput: {
+    backgroundColor: THEME.background,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    fontSize: 14,
+    color: THEME.text,
+  },
+  deleteConfirmBtn: {
+    backgroundColor: THEME.error,
+    paddingVertical: 13,
+    borderRadius: 12,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  deleteConfirmText: {
+    color: '#FFFFFF',
+    fontWeight: '700',
+    fontSize: 14,
   },
 });
