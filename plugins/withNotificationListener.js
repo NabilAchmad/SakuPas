@@ -17,9 +17,6 @@ import android.app.Notification
 import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import com.facebook.react.ReactApplication
-import com.facebook.react.bridge.Arguments
-import com.facebook.react.modules.core.DeviceEventManagerModule
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -95,7 +92,7 @@ class ${SERVICE_CLASS} : NotificationListenerService() {
         lastTimeMs = now
 
         enqueueNotification(pkg, fullText, now)
-        emitToReactNative(pkg, fullText, now)
+        ${MODULE_CLASS}.emitIfAlive(pkg, fullText, now)
     }
 
     private fun enqueueNotification(pkg: String, text: String, timestamp: Long) {
@@ -113,22 +110,6 @@ class ${SERVICE_CLASS} : NotificationListenerService() {
         } catch (_: Exception) {
         }
     }
-
-    private fun emitToReactNative(pkg: String, text: String, timestamp: Long) {
-        try {
-            val app = applicationContext as? ReactApplication ?: return
-            val ctx = app.reactNativeHost.reactInstanceManager.currentReactContext ?: return
-            if (!ctx.hasActiveReactInstance()) return
-            val map = Arguments.createMap().apply {
-                putString("packageName", pkg)
-                putString("text", text)
-                putDouble("timestamp", timestamp.toDouble())
-            }
-            ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
-                .emit("onWalletNotification", map)
-        } catch (_: Exception) {
-        }
-    }
 }
 `;
 
@@ -138,15 +119,49 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.modules.core.DeviceEventManagerModule
 
 class ${MODULE_CLASS}(private val reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
 
+    companion object {
+        @Volatile
+        var activeReactContext: ReactApplicationContext? = null
+
+        fun emitIfAlive(pkg: String, text: String, timestamp: Long) {
+            try {
+                val ctx = activeReactContext ?: return
+                if (!ctx.hasActiveReactInstance()) return
+                val map = Arguments.createMap().apply {
+                    putString("packageName", pkg)
+                    putString("text", text)
+                    putDouble("timestamp", timestamp.toDouble())
+                }
+                ctx.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+                    .emit("onWalletNotification", map)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
     override fun getName(): String = "${MODULE_CLASS}"
+
+    override fun initialize() {
+        super.initialize()
+        activeReactContext = reactContext
+    }
+
+    override fun invalidate() {
+        if (activeReactContext === reactContext) {
+            activeReactContext = null
+        }
+        super.invalidate()
+    }
 
     @ReactMethod
     fun isNotificationListenerEnabled(promise: Promise) {
