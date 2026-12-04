@@ -3,13 +3,14 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { UpdateChecker } from '../components/UpdateChecker';
 import { FinanceProvider, useFinance } from '../store/FinanceContext';
 import { THEME } from '../theme/colors';
 
 function BrandedSplashGate({ children }: { children: React.ReactNode }) {
   const { isHydrated } = useFinance();
+  const insets = useSafeAreaInsets();
   const [minDelayDone, setMinDelayDone] = useState(false);
   const [removed, setRemoved] = useState(false);
 
@@ -35,7 +36,7 @@ function BrandedSplashGate({ children }: { children: React.ReactNode }) {
     );
     spinLoop.start();
 
-    const timer = setTimeout(() => setMinDelayDone(true), 1000);
+    const timer = setTimeout(() => setMinDelayDone(true), 1400);
     return () => {
       clearTimeout(timer);
       spinLoop.stop();
@@ -88,8 +89,8 @@ function BrandedSplashGate({ children }: { children: React.ReactNode }) {
               <Text style={styles.loadingLabel}>Menyiapkan data keuangan...</Text>
             </View>
           </Animated.View>
-          <Text style={styles.splashVersion}>
-            v{Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '1.0.3'}
+          <Text style={[styles.splashVersion, { bottom: Math.max(insets.bottom, 16) + 18 }]}>
+            v{Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '1.0.19'}
           </Text>
         </Animated.View>
       )}
