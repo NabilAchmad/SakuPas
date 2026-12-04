@@ -9,6 +9,66 @@ export interface ParsedReceipt {
   confidence: 'high' | 'medium' | 'low';
 }
 
+const PROMO_BLOCKLIST = [
+  'promo',
+  'diskon',
+  'voucher',
+  'klaim',
+  'serbu',
+  'gratis ongkir',
+  'flash sale',
+  's/d',
+  'hingga',
+  'cek sekarang',
+  'jangan lewatkan',
+  'spesial',
+  'penawaran',
+  'kupon',
+  'shopee live',
+  'shopee video',
+  'koin',
+  'undian',
+  'hadiah',
+  'pinjaman',
+  'paylater',
+  'ajak teman',
+  'cashback hingga',
+  'cashback s/d',
+];
+
+const TX_KEYWORDS = [
+  'berhasil',
+  'sukses',
+  'pembayaran',
+  'dibayar',
+  'transfer',
+  'kirim uang',
+  'terima uang',
+  'menerima',
+  'diterima',
+  'uang masuk',
+  'dana masuk',
+  'saldo masuk',
+  'top up',
+  'isi saldo',
+  'qris',
+  'mutasi',
+  'debit',
+  'kredit',
+];
+
+/**
+ * Filters out promotional/ad notifications from e-wallets and banks,
+ * allowing only genuine incoming/outgoing money notifications.
+ */
+export function isGenuineTransactionNotification(rawText: string): boolean {
+  const lower = rawText.trim().toLowerCase();
+  if (!lower) return false;
+  if (PROMO_BLOCKLIST.some((word) => lower.includes(word))) return false;
+  if (!TX_KEYWORDS.some((word) => lower.includes(word))) return false;
+  return /(?:rp\.?\s*|idr\s*)\d+/i.test(lower);
+}
+
 export const SAMPLE_RECEIPT_TEXTS = [
   {
     label: 'ShopeePay',

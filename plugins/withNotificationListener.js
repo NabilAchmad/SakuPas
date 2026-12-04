@@ -46,6 +46,23 @@ class ${SERVICE_CLASS} : NotificationListenerService() {
 
         private var lastHash: Int = 0
         private var lastTimeMs: Long = 0L
+
+        private val PROMO_BLOCKLIST = listOf(
+            "promo", "diskon", "voucher", "klaim", "serbu", "gratis ongkir",
+            "flash sale", "s/d", "hingga", "cek sekarang", "jangan lewatkan",
+            "spesial", "penawaran", "kupon", "shopee live", "shopee video",
+            "koin", "undian", "hadiah", "pinjaman", "paylater", "ajak teman",
+            "cashback hingga", "cashback s/d"
+        )
+
+        private val TX_KEYWORDS = listOf(
+            "berhasil", "sukses", "pembayaran", "dibayar", "transfer",
+            "kirim uang", "terima uang", "menerima", "diterima", "uang masuk",
+            "dana masuk", "saldo masuk", "top up", "isi saldo", "qris",
+            "mutasi", "debit", "kredit"
+        )
+
+        private val AMOUNT_REGEX = Regex("(?i)(rp\\.?\\s*|idr\\s*)\\d+")
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -62,6 +79,11 @@ class ${SERVICE_CLASS} : NotificationListenerService() {
         val fullText = listOf(title, body).filter { it.isNotEmpty() }.joinToString("\\n")
 
         if (fullText.isBlank()) return
+
+        val lower = fullText.lowercase()
+        if (PROMO_BLOCKLIST.any { lower.contains(it) }) return
+        if (TX_KEYWORDS.none { lower.contains(it) }) return
+        if (!AMOUNT_REGEX.containsMatchIn(lower)) return
 
         // Deduplicate identical notifications within 5 seconds
         val now = System.currentTimeMillis()

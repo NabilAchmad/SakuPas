@@ -20,7 +20,7 @@ import {
   consumePendingWalletNotifications,
   subscribeWalletNotifications,
 } from '../utils/nativeNotificationListener';
-import { parseReceiptText } from '../utils/receiptParser';
+import { isGenuineTransactionNotification, parseReceiptText } from '../utils/receiptParser';
 import { syncSavingReminderNotification } from '../utils/savingNotifications';
 
 const STORAGE_KEY = '@sakupas_unified_v1';
@@ -139,6 +139,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const handleCapturedNotification = useCallback(
     (item: CapturedWalletNotification) => {
+      if (!isGenuineTransactionNotification(item.text)) return;
       const parsed = parseReceiptText(item.text);
       if (parsed.amount <= 0) return;
       addTransaction({

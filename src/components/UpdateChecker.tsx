@@ -1,10 +1,12 @@
 import { Feather } from '@expo/vector-icons';
 import Constants from 'expo-constants';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as IntentLauncher from 'expo-intent-launcher';
 import * as Linking from 'expo-linking';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { THEME } from '../theme/colors';
-import { ScalePressable } from './AnimatedViews';
+import { AnimatedProgressBar, ScalePressable } from './AnimatedViews';
 
 const GITHUB_REPO = 'NabilAchmad/SakuPas';
 
@@ -34,6 +36,9 @@ function isNewerVersion(latest: string, current: string): boolean {
 export function UpdateChecker() {
   const [release, setRelease] = useState<ReleaseInfo | null>(null);
   const [visible, setVisible] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [progressPct, setProgressPct] = useState(0);
+  const [errorText, setErrorText] = useState<string | null>(null);
 
   const scale = useRef(new Animated.Value(0.88)).current;
   const opacity = useRef(new Animated.Value(0)).current;
@@ -97,10 +102,65 @@ export function UpdateChecker() {
     }
   }, [visible, scale, opacity]);
 
+  const handleInAppUpdate = async () => {
+    if (!release) return;
+    if (Platform.OS !== 'android' || !release.downloadUrl.toLowerCase().endsWith('.apk')) {
+      Linking.openURL(release.downloadUrl).catch(() => {});
+      setVisible(false);
+      return;
+    }
+
+    setDownloading(true);
+    setProgressPct(0);
+    setErrorText(null);
+
+    try {
+      const destUri = `${FileSystem.cacheDirectory}SakuPas-${release.version}.apk`;
+      const downloadResumable = FileSystem.createDownloadResumable(
+        release.downloadUrl,
+        destUri,
+        {},
+        (prog) => {
+          if (prog.totalBytesExpectedToWrite > 0) {
+            const pct = Math.round(
+              (prog.totalBytesWritten / prog.totalBytesExpectedToWrite) * 100
+            );
+            setProgressPct(pct);
+          }
+        }
+      );
+
+      const res = await downloadResumable.downloadAsync();
+      if (!res?.uri) {
+        throw new Error('Unduhan tidak selesai.');
+      }
+
+      const contentUri = await FileSystem.getContentUriAsync(res.uri);
+      await IntentLauncher.startActivityAsync('android.intent.action.INSTALL_PACKAGE', {
+        data: contentUri,
+        flags: 1,
+        type: 'application/vnd.android.package-archive',
+      });
+      setVisible(false);
+    } catch {
+      setErrorText('Gagal install langsung. Membuka lewat browser...');
+      Linking.openURL(release.downloadUrl).catch(() => {});
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   if (!release) return null;
 
   return (
-    <Modal visible={visible} transparent animationType="none" onRequestClose={() => setVisible(false)}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="none"
+      onRequestClose={() => {
+        if (!downloading) setVisible(false);
+      }}
+    >
       <View style={styles.overlay}>
         <Animated.View style={[styles.card, { opacity, transform: [{ scale }] }]}>
           <View style={styles.iconCircle}>
@@ -109,20 +169,29 @@ export function UpdateChecker() {
           <Text style={styles.title}>Update Tersedia ({release.version})</Text>
           <Text style={styles.notes}>{release.notes}</Text>
 
-          <ScalePressable
-            style={styles.downloadBtn}
-            onPress={() => {
-              Linking.openURL(release.downloadUrl).catch(() => {});
-              setVisible(false);
-            }}
-          >
-            <Feather name="download" size={16} color="#FFFFFF" />
-            <Text style={styles.downloadText}>Download Update APK</Text>
-          </ScalePressable>
+          {downloading ? (
+            <View style={styles.progressBox}>
+              <AnimatedProgressBar
+                percentage={progressPct}
+                color={THEME.primary}
+                trackColor={THEME.surfaceMuted}
+              />
+              <Text style={styles.progressLabel}>Mengunduh update... {progressPct}%</Text>
+            </View>
+          ) : (
+            <ScalePressable style={styles.downloadBtn} onPress={handleInAppUpdate}>
+              <Feather name="download" size={16} color="#FFFFFF" />
+              <Text style={styles.downloadText}>Update Sekarang</Text>
+            </ScalePressable>
+          )}
 
-          <Pressable style={styles.laterBtn} onPress={() => setVisible(false)}>
-            <Text style={styles.laterText}>Nanti Saja</Text>
-          </Pressable>
+          {errorText && <Text style={styles.errorText}>{errorText}</Text>}
+
+          {!downloading && (
+            <Pressable style={styles.laterBtn} onPress={() => setVisible(false)}>
+              <Text style={styles.laterText}>Nanti Saja</Text>
+            </Pressable>
+          )}
         </Animated.View>
       </View>
     </Modal>
@@ -168,6 +237,17 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     marginBottom: 18,
   },
+  progressBox: {
+    width: '100%',
+    gap: 8,
+    marginBottom: 8,
+  },
+  progressLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.primary,
+    textAlign: 'center',
+  },
   downloadBtn: {
     width: '100%',
     flexDirection: 'row',
@@ -183,6 +263,12 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 14,
+  },
+  errorText: {
+    fontSize: 11,
+    color: THEME.error,
+    textAlign: 'center',
+    marginBottom: 6,
   },
   laterBtn: {
     paddingVertical: 8,
