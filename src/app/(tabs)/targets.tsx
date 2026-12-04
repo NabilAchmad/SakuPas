@@ -67,6 +67,15 @@ export default function TargetsScreen() {
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [withdrawReason, setWithdrawReason] = useState('');
 
+  // Custom deposit / sisihkan modal
+  const [depositModal, setDepositModal] = useState<{
+    goalId: string;
+    goalName: string;
+    minDaily: number;
+    remaining: number;
+  } | null>(null);
+  const [depositAmount, setDepositAmount] = useState('');
+
   const [feedback, setFeedback] = useState<FeedbackState>({
     visible: false,
     type: 'success',
@@ -127,23 +136,66 @@ export default function TargetsScreen() {
     });
   };
 
-  const handleDepositDaily = (goalId: string, goalName: string, amount: number) => {
-    if (amount <= 0) return;
-    if (totalBalance < amount) {
+  const openDepositModal = (
+    goalId: string,
+    goalName: string,
+    minDaily: number,
+    remaining: number
+  ) => {
+    const effectiveMin = Math.min(minDaily, remaining);
+    setDepositModal({ goalId, goalName, minDaily: effectiveMin, remaining });
+    setDepositAmount(formatNumberInput(String(effectiveMin)));
+  };
+
+  const handleConfirmDeposit = () => {
+    if (!depositModal) return;
+    const amt = parseNumberInput(depositAmount);
+    if (amt <= 0) {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Nominal Kosong',
+        message: 'Masukkan nominal tabungan yang ingin disisihkan.',
+      });
+      return;
+    }
+    if (amt < depositModal.minDaily) {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Di Bawah Minimal Harian',
+        message: `Minimal sisihan untuk "${depositModal.goalName}" adalah ${formatIDR(depositModal.minDaily)}.`,
+      });
+      return;
+    }
+    if (amt > depositModal.remaining) {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Melebihi Sisa Target',
+        message: `Sisa target "${depositModal.goalName}" tinggal ${formatIDR(depositModal.remaining)}.`,
+      });
+      return;
+    }
+    if (totalBalance < amt) {
       setFeedback({
         visible: true,
         type: 'error',
         title: 'Saldo Tidak Cukup',
-        message: `Total saldo saat ini (${formatIDR(totalBalance)}) kurang dari nominal sisihan ${formatIDR(amount)}.`,
+        message: `Total saldo saat ini (${formatIDR(totalBalance)}) kurang dari ${formatIDR(amt)}.`,
       });
       return;
     }
-    contributeGoal(goalId, amount);
+
+    contributeGoal(depositModal.goalId, amt);
+    const name = depositModal.goalName;
+    setDepositModal(null);
+    setDepositAmount('');
     setFeedback({
       visible: true,
       type: 'success',
       title: 'Progres Nabung Tercatat',
-      message: `${formatIDR(amount)} berhasil disisihkan dari Total Saldo ke "${goalName}".`,
+      message: `${formatIDR(amt)} berhasil disisihkan dari Total Saldo ke "${name}".`,
     });
   };
 
@@ -311,16 +363,15 @@ export default function TargetsScreen() {
                       <ScalePressable
                         style={styles.quickDepositBtn}
                         onPress={() =>
-                          handleDepositDaily(
+                          openDepositModal(
                             primaryGoal.id,
                             primaryGoal.name,
-                            primaryPlan.dailyRequired
+                            primaryPlan.dailyRequired,
+                            primaryPlan.remaining
                           )
                         }
                       >
-                        <Text style={styles.quickDepositText}>
-                          Sisihkan {formatCompactIDR(primaryPlan.dailyRequired)}
-                        </Text>
+                        <Text style={styles.quickDepositText}>Sisihkan</Text>
                       </ScalePressable>
                     )}
                     {primaryGoal.currentAmount > 0 && (
@@ -468,12 +519,15 @@ export default function TargetsScreen() {
                           {plan.remaining > 0 && (
                             <Pressable
                               onPress={() =>
-                                handleDepositDaily(g.id, g.name, plan.dailyRequired)
+                                openDepositModal(
+                                  g.id,
+                                  g.name,
+                                  plan.dailyRequired,
+                                  plan.remaining
+                                )
                               }
                             >
-                              <Text style={styles.depositLink}>
-                                + {formatCompactIDR(plan.dailyRequired)}
-                              </Text>
+                              <Text style={styles.depositLink}>Sisihkan</Text>
                             </Pressable>
                           )}
                         </View>
@@ -566,6 +620,43 @@ export default function TargetsScreen() {
 
             <ScalePressable style={styles.modalSaveBtn} onPress={handleAddGoal}>
               <Text style={styles.modalSaveText}>Simpan Target</Text>
+            </ScalePressable>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      {/* Modal Sisihkan Tabungan (minimal sesuai target harian) */}
+      <Modal visible={depositModal !== null} transparent animationType="slide">
+        <KeyboardAvoidingView
+          style={styles.modalOverlay}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        >
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.cardTitle}>Sisihkan Tabungan</Text>
+              <Pressable onPress={() => setDepositModal(null)}>
+                <Feather name="x" size={20} color={THEME.textMuted} />
+              </Pressable>
+            </View>
+            {depositModal && (
+              <Text style={styles.cardSub}>
+                Target: {depositModal.goalName} · Minimal hari ini{' '}
+                <Text style={{ fontWeight: '800', color: THEME.primary }}>
+                  {formatIDR(depositModal.minDaily)}
+                </Text>
+              </Text>
+            )}
+            <TextInput
+              style={styles.modalInput}
+              keyboardType="numeric"
+              placeholder="Nominal sisihan (Rp)"
+              placeholderTextColor="#94A3B8"
+              value={depositAmount}
+              onChangeText={(t) => setDepositAmount(formatNumberInput(t))}
+              autoFocus
+            />
+            <ScalePressable style={styles.modalSaveBtn} onPress={handleConfirmDeposit}>
+              <Text style={styles.modalSaveText}>Sisihkan Sekarang</Text>
             </ScalePressable>
           </View>
         </KeyboardAvoidingView>
