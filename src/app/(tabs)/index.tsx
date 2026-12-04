@@ -54,11 +54,16 @@ export default function DashboardScreen() {
   });
 
   const dailyLimit = Math.max(1, analytics.safeToSpendToday + analytics.spentToday);
-  const dailyRemainPct = Math.max(
-    0,
-    Math.min(100, Math.round((analytics.safeToSpendToday / dailyLimit) * 100))
-  );
-  const isSafe = analytics.safeToSpendToday > 0;
+  const dailyRemainPct =
+    analytics.safeToSpendToday <= 0
+      ? 0
+      : Math.max(0, Math.min(100, Math.round((analytics.safeToSpendToday / dailyLimit) * 100)));
+  const safeStatus: 'aman' | 'waspada' | 'habis' =
+    analytics.safeToSpendToday <= 0 || totalBalance <= 0
+      ? 'habis'
+      : analytics.spentToday > analytics.safeToSpendToday
+      ? 'waspada'
+      : 'aman';
 
   const categoryMap = new Map(categories.map((c) => [c.id, c]));
   const recentTx = transactions.slice(0, 5);
@@ -153,22 +158,36 @@ export default function DashboardScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.cardTitle}>Safe-to-Spend Hari Ini</Text>
                 <Text style={styles.cardSub}>
-                  {formatCompactIDR(analytics.remainingBudget)} ÷ {analytics.remainingDaysInMonth} hari
+                  {formatCompactIDR(Math.min(analytics.remainingBudget, totalBalance))} ÷ {analytics.remainingDaysInMonth} hari
                 </Text>
               </View>
               <View
                 style={[
                   styles.statusBadge,
-                  { backgroundColor: isSafe ? THEME.successBg : THEME.errorBg },
+                  {
+                    backgroundColor:
+                      safeStatus === 'aman'
+                        ? THEME.successBg
+                        : safeStatus === 'waspada'
+                        ? THEME.warningBg
+                        : THEME.errorBg,
+                  },
                 ]}
               >
                 <Text
                   style={[
                     styles.statusBadgeText,
-                    { color: isSafe ? THEME.successText : THEME.errorText },
+                    {
+                      color:
+                        safeStatus === 'aman'
+                          ? THEME.successText
+                          : safeStatus === 'waspada'
+                          ? THEME.warningText
+                          : THEME.errorText,
+                    },
                   ]}
                 >
-                  {isSafe ? 'Aman' : 'Over'}
+                  {safeStatus === 'aman' ? 'Aman' : safeStatus === 'waspada' ? 'Waspada' : 'Habis'}
                 </Text>
               </View>
             </View>
@@ -177,7 +196,13 @@ export default function DashboardScreen() {
 
             <AnimatedProgressBar
               percentage={dailyRemainPct}
-              color={isSafe ? THEME.success : THEME.error}
+              color={
+                safeStatus === 'aman'
+                  ? THEME.success
+                  : safeStatus === 'waspada'
+                  ? THEME.warning
+                  : THEME.error
+              }
               trackColor={THEME.surfaceMuted}
             />
 
