@@ -153,6 +153,9 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     currentAmount = 0
   ) => {
     if (!name.trim() || targetAmount <= 0) return;
+    const cleanDays = Math.max(1, Math.round(targetDays));
+    const now = new Date();
+    const deadline = new Date(now.getFullYear(), now.getMonth(), now.getDate() + cleanDays);
     setGoals((prev) => [
       ...prev,
       {
@@ -160,7 +163,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         name: name.trim(),
         targetAmount: Math.round(targetAmount),
         currentAmount: Math.round(currentAmount),
-        targetDays: Math.max(1, Math.round(targetDays)),
+        targetDays: cleanDays,
+        deadlineISO: deadline.toISOString(),
       },
     ]);
   };
@@ -239,7 +243,8 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           activeGoal.targetDays ?? 30,
           activeGoal.lastSavedDateISO,
           totalBalance,
-          analytics.monthlyIncome
+          analytics.monthlyIncome,
+          activeGoal.deadlineISO
         )
       : null;
 

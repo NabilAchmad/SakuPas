@@ -84,7 +84,8 @@ export default function TargetsScreen() {
         primaryGoal.targetDays ?? 30,
         primaryGoal.lastSavedDateISO,
         totalBalance,
-        analytics.monthlyIncome
+        analytics.monthlyIncome,
+        primaryGoal.deadlineISO
       )
     : null;
 
@@ -283,7 +284,7 @@ export default function TargetsScreen() {
                 <Text style={styles.heroGoalAmount}>{formatIDR(primaryGoal.currentAmount)}</Text>
                 <Text style={styles.heroGoalTarget}>
                   Target {formatIDR(primaryGoal.targetAmount)} • Kurang{' '}
-                  {formatCompactIDR(primaryPlan.remaining)} ({primaryPlan.targetDays} hari)
+                  {formatCompactIDR(primaryPlan.remaining)} (sisa {primaryPlan.targetDays} hari)
                 </Text>
 
                 <AnimatedProgressBar
@@ -431,7 +432,8 @@ export default function TargetsScreen() {
                     g.targetDays ?? 30,
                     g.lastSavedDateISO,
                     totalBalance,
-                    analytics.monthlyIncome
+                    analytics.monthlyIncome,
+                    g.deadlineISO
                   );
                   return (
                     <View key={g.id} style={styles.otherGoalItem}>

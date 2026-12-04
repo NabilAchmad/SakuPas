@@ -36,5 +36,6 @@ export interface SavingsGoal {
   targetAmount: number;
   currentAmount: number;
   targetDays?: number;
+  deadlineISO?: string;
   lastSavedDateISO?: string;
 }

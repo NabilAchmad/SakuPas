@@ -314,20 +314,33 @@ export function computeDailyGoalPlan(
   targetDays: number = 30,
   lastSavedDateISO: string | undefined,
   totalBalance: number,
-  monthlyIncome: number
+  monthlyIncome: number,
+  deadlineISO?: string,
+  now: Date = new Date()
 ): DailyGoalPlan {
   const remaining = Math.max(0, targetAmount - currentAmount);
-  const days = Math.max(1, targetDays);
-  const dailyRequired = remaining > 0 ? Math.ceil(remaining / days) : 0;
+  const savedToday = isSameDayISO(lastSavedDateISO, now);
+
+  let remainingDays = Math.max(1, targetDays);
+  if (deadlineISO) {
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const dl = new Date(deadlineISO);
+    const dlStart = new Date(dl.getFullYear(), dl.getMonth(), dl.getDate()).getTime();
+    const diffDays = Math.round((dlStart - todayStart) / (1000 * 60 * 60 * 24));
+    remainingDays = Math.max(1, diffDays);
+  }
+
+  // If today's saving is already done, calculate requirement across the remaining days starting tomorrow
+  const effectiveDays = savedToday ? Math.max(1, remainingDays - 1) : remainingDays;
+  const dailyRequired = remaining > 0 ? Math.ceil(remaining / effectiveDays) : 0;
   const monthlyRequired = dailyRequired * 30;
-  const savedToday = isSameDayISO(lastSavedDateISO);
   const canCoverFromBalance = totalBalance >= dailyRequired;
   const incomeSharePct =
     monthlyIncome > 0 ? Math.round((monthlyRequired / monthlyIncome) * 100) : null;
 
   return {
     remaining,
-    targetDays: days,
+    targetDays: remainingDays,
     dailyRequired,
     monthlyRequired,
     savedToday,

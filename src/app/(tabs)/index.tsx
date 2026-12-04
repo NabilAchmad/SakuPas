@@ -70,7 +70,8 @@ export default function DashboardScreen() {
         activeGoal.targetDays ?? 30,
         activeGoal.lastSavedDateISO,
         totalBalance,
-        analytics.monthlyIncome
+        analytics.monthlyIncome,
+        activeGoal.deadlineISO
       )
     : null;
 
