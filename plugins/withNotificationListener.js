@@ -52,7 +52,9 @@ class ${SERVICE_CLASS} : NotificationListenerService() {
             "flash sale", "s/d", "hingga", "cek sekarang", "jangan lewatkan",
             "spesial", "penawaran", "kupon", "shopee live", "shopee video",
             "koin", "undian", "hadiah", "pinjaman", "paylater", "ajak teman",
-            "cashback hingga", "cashback s/d"
+            "cashback hingga", "cashback s/d", "yuk", "buruan", "beli sekarang",
+            "beli di", "nikmati", "dapatkan", "hanya hari ini", "terbatas",
+            "eksklusif", "borong", "checkout", "keranjang", "jangan sampai"
         )
 
         private val TX_KEYWORDS = listOf(

@@ -34,6 +34,19 @@ const PROMO_BLOCKLIST = [
   'ajak teman',
   'cashback hingga',
   'cashback s/d',
+  'yuk',
+  'buruan',
+  'beli sekarang',
+  'beli di',
+  'nikmati',
+  'dapatkan',
+  'hanya hari ini',
+  'terbatas',
+  'eksklusif',
+  'borong',
+  'checkout',
+  'keranjang',
+  'jangan sampai',
 ];
 
 const TX_KEYWORDS = [
