@@ -3,7 +3,7 @@
     "name": "SakuPas",
     "slug": "sakupas",
     "scheme": "sakupas",
-    "version": "1.0.13",
+    "version": "1.0.14",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -17,9 +17,6 @@
     },
     "android": {
       "package": "com.sakupas.app",
-      "permissions": [
-        "REQUEST_INSTALL_PACKAGES"
-      ],
       "adaptiveIcon": {
         "backgroundColor": "#0F172A",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -54,8 +51,7 @@
           "icon": "./assets/icon.png",
           "color": "#005C55"
         }
-      ],
-      "./plugins/withNotificationListener"
+      ]
     ]
   }
 }

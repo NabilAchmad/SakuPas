@@ -1,15 +1,10 @@
 import { Feather } from '@expo/vector-icons';
 import * as Linking from 'expo-linking';
-import React, { useCallback, useEffect, useState } from 'react';
-import { AppState, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFinance } from '../store/FinanceContext';
 import { THEME } from '../theme/colors';
 import { computeDailyGoalPlan } from '../utils/financeEngine';
-import {
-  checkNotificationListenerEnabled,
-  hasNativeNotificationListener,
-  openAndroidNotificationListenerSettings,
-} from '../utils/nativeNotificationListener';
 import {
   requestAppNotificationPermission,
   sendInstantSavingReminder,
@@ -26,28 +21,12 @@ export function NotificationAccessCard() {
     analytics,
   } = useFinance();
   const [confirmModalVisible, setConfirmModalVisible] = useState(false);
-  const [listenerActive, setListenerActive] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState>({
     visible: false,
     type: 'info',
     title: '',
     message: '',
   });
-
-  const refreshListenerStatus = useCallback(async () => {
-    const enabled = await checkNotificationListenerEnabled();
-    setListenerActive(enabled);
-  }, []);
-
-  useEffect(() => {
-    refreshListenerStatus();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        refreshListenerStatus();
-      }
-    });
-    return () => sub.remove();
-  }, [refreshListenerStatus]);
 
   const activeGoal = goals.find((g) => g.currentAmount < g.targetAmount);
   const activePlan = activeGoal
@@ -60,21 +39,6 @@ export function NotificationAccessCard() {
         analytics.monthlyIncome
       )
     : null;
-
-  const isFullyActive = listenerActive || notifAccessConfirmed;
-
-  const handleOpenWalletListenerSettings = () => {
-    setConfirmModalVisible(false);
-    const opened = openAndroidNotificationListenerSettings();
-    if (!opened) {
-      setFeedback({
-        visible: true,
-        type: 'info',
-        title: 'Khusus Build APK Android',
-        message: 'Akses Listener Notifikasi otomatis aktif di build APK Android (bukan Expo Go).',
-      });
-    }
-  };
 
   const handleEnableNotifications = async () => {
     const granted = await requestAppNotificationPermission();
@@ -127,12 +91,12 @@ export function NotificationAccessCard() {
       <ScalePressable
         style={[
           styles.banner,
-          isFullyActive ? styles.bannerActive : styles.bannerInactive,
+          notifAccessConfirmed ? styles.bannerActive : styles.bannerInactive,
         ]}
         onPress={() => setConfirmModalVisible(true)}
       >
         <View style={styles.left}>
-          {isFullyActive ? (
+          {notifAccessConfirmed ? (
             <LivePulseDot color={THEME.success} size={8} />
           ) : (
             <Feather name="bell" size={16} color={THEME.warningText} />
@@ -140,30 +104,28 @@ export function NotificationAccessCard() {
           <Text
             style={[
               styles.bannerText,
-              { color: isFullyActive ? THEME.successText : THEME.warningText },
+              { color: notifAccessConfirmed ? THEME.successText : THEME.warningText },
             ]}
             numberOfLines={1}
           >
-            {listenerActive
-              ? 'Auto-Catat Notifikasi E-Wallet Aktif'
-              : notifAccessConfirmed
-              ? 'Pengingat HP Aktif · Atur Auto-Catat'
-              : 'Aktifkan Notifikasi & Auto-Catat'}
+            {notifAccessConfirmed
+              ? 'Notifikasi Pengingat Nabung Aktif'
+              : 'Aktifkan Notifikasi Pengingat HP'}
           </Text>
         </View>
         <View style={styles.right}>
           <Text
             style={[
               styles.actionLabel,
-              { color: isFullyActive ? THEME.successText : THEME.warningText },
+              { color: notifAccessConfirmed ? THEME.successText : THEME.warningText },
             ]}
           >
-            {isFullyActive ? 'Kelola' : 'Aktifkan'}
+            {notifAccessConfirmed ? 'Kelola' : 'Aktifkan'}
           </Text>
           <Feather
             name="chevron-right"
             size={15}
-            color={isFullyActive ? THEME.successText : THEME.warningText}
+            color={notifAccessConfirmed ? THEME.successText : THEME.warningText}
           />
         </View>
       </ScalePressable>
@@ -174,46 +136,19 @@ export function NotificationAccessCard() {
             <View style={styles.modalIconWrap}>
               <Feather name="bell" size={24} color={THEME.primary} />
             </View>
-            <Text style={styles.modalTitle}>Pengaturan Notifikasi</Text>
+            <Text style={styles.modalTitle}>Pengingat Nabung HP</Text>
             <Text style={styles.modalDesc}>
-              Aktifkan <Text style={styles.bold}>Auto-Catat E-Wallet</Text> untuk membaca notifikasi
-              ShopeePay, DANA, GoPay, OVO, & Bank secara otomatis di HP.
+              SakuPas akan mengirim notifikasi ke HP-mu setiap malam (20:00) jika belum ada progres
+              tabungan hari itu.
             </Text>
 
-            {hasNativeNotificationListener() && (
-              <View
-                style={[
-                  styles.statusRow,
-                  { backgroundColor: listenerActive ? THEME.successBg : THEME.warningBg },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.statusText,
-                    { color: listenerActive ? THEME.successText : THEME.warningText },
-                  ]}
-                >
-                  Auto-Catat E-Wallet: {listenerActive ? 'Aktif' : 'Belum Diizinkan'}
-                </Text>
-              </View>
-            )}
-
-            <ScalePressable
-              style={styles.confirmBtn}
-              onPress={handleOpenWalletListenerSettings}
-            >
-              <Text style={styles.confirmBtnText}>
-                {listenerActive ? 'Cek Akses Notifikasi E-Wallet' : 'Izinkan Auto-Catat E-Wallet'}
-              </Text>
+            <ScalePressable style={styles.confirmBtn} onPress={handleEnableNotifications}>
+              <Text style={styles.confirmBtnText}>Izinkan & Aktifkan Pengingat</Text>
             </ScalePressable>
 
-            <ScalePressable style={styles.testBtn} onPress={handleEnableNotifications}>
-              <Text style={styles.testBtnText}>Aktifkan Pengingat Nabung (20:00)</Text>
+            <ScalePressable style={styles.testBtn} onPress={handleTestNotification}>
+              <Text style={styles.testBtnText}>Kirim Test Notifikasi (2 Detik)</Text>
             </ScalePressable>
-
-            <Pressable style={styles.settingsBtn} onPress={handleTestNotification}>
-              <Text style={styles.settingsBtnText}>Kirim Test Notifikasi (2 Detik)</Text>
-            </Pressable>
 
             <Pressable
               style={styles.settingsBtn}
@@ -224,6 +159,18 @@ export function NotificationAccessCard() {
             >
               <Text style={styles.settingsBtnText}>Buka Pengaturan Aplikasi</Text>
             </Pressable>
+
+            {notifAccessConfirmed && (
+              <Pressable
+                style={styles.revokeBtn}
+                onPress={() => {
+                  setNotifAccessConfirmed(false);
+                  setConfirmModalVisible(false);
+                }}
+              >
+                <Text style={styles.revokeText}>Nonaktifkan Pengingat</Text>
+              </Pressable>
+            )}
 
             <Pressable
               style={styles.cancelBtn}
@@ -314,23 +261,7 @@ const styles = StyleSheet.create({
     color: THEME.textMuted,
     textAlign: 'center',
     lineHeight: 19,
-    marginBottom: 12,
-  },
-  bold: {
-    fontWeight: '700',
-    color: THEME.text,
-  },
-  statusRow: {
-    width: '100%',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 10,
-    marginBottom: 12,
-    alignItems: 'center',
-  },
-  statusText: {
-    fontSize: 12,
-    fontWeight: '700',
+    marginBottom: 16,
   },
   confirmBtn: {
     width: '100%',
@@ -365,6 +296,16 @@ const styles = StyleSheet.create({
   },
   settingsBtnText: {
     color: THEME.secondary,
+    fontWeight: '600',
+    fontSize: 12,
+  },
+  revokeBtn: {
+    width: '100%',
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  revokeText: {
+    color: THEME.error,
     fontWeight: '600',
     fontSize: 12,
   },

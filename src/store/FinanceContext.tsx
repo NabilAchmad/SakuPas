@@ -1,6 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { AppState } from 'react-native';
 import {
   BudgetRule,
   Category,
@@ -15,12 +14,6 @@ import {
   computeDailyGoalPlan,
   computeMonthlyAnalytics,
 } from '../utils/financeEngine';
-import {
-  CapturedWalletNotification,
-  consumePendingWalletNotifications,
-  subscribeWalletNotifications,
-} from '../utils/nativeNotificationListener';
-import { isGenuineTransactionNotification, parseReceiptText } from '../utils/receiptParser';
 import { syncSavingReminderNotification } from '../utils/savingNotifications';
 
 const STORAGE_KEY = '@sakupas_unified_v1';
@@ -136,47 +129,6 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       input.type === 'income' ? prev + cleanAmount : prev - cleanAmount
     );
   }, []);
-
-  const handleCapturedNotification = useCallback(
-    (item: CapturedWalletNotification) => {
-      if (!isGenuineTransactionNotification(item.text)) return;
-      const parsed = parseReceiptText(item.text);
-      if (parsed.amount <= 0) return;
-      addTransaction({
-        type: parsed.type,
-        amount: parsed.amount,
-        categoryId: parsed.categoryId,
-        note: parsed.note,
-        source: 'notif',
-        ewalletLabel: parsed.ewalletLabel,
-      });
-    },
-    [addTransaction]
-  );
-
-  useEffect(() => {
-    if (!isHydrated) return;
-
-    const flushPending = async () => {
-      const pending = await consumePendingWalletNotifications();
-      for (const item of pending) {
-        handleCapturedNotification(item);
-      }
-    };
-
-    flushPending();
-    const unsubEvent = subscribeWalletNotifications(handleCapturedNotification);
-    const appSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        flushPending();
-      }
-    });
-
-    return () => {
-      unsubEvent();
-      appSub.remove();
-    };
-  }, [isHydrated, handleCapturedNotification]);
 
   const deleteTransaction = (id: string) => {
     const target = transactions.find((t) => t.id === id);
