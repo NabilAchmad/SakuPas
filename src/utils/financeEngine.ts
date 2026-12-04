@@ -192,11 +192,8 @@ export function computeMonthlyAnalytics(
   const reservedSavings = budgetRule.monthlySavingsTarget ?? 0;
 
   const remainingBudget = activeBudgetLimit - monthlyExpense - reservedSavings;
-  const effectiveAvailable = Math.min(remainingBudget, totalBalance);
-  const safeToSpendToday = Math.max(
-    0,
-    Math.min(totalBalance, Math.round(effectiveAvailable / remainingDaysInMonth))
-  );
+  const dailyBudgetAllowance = Math.max(0, Math.round(remainingBudget / remainingDaysInMonth));
+  const safeToSpendToday = Math.max(0, Math.min(totalBalance, dailyBudgetAllowance));
 
   const makeBucketStatus = (bucket: BudgetBucket, pct: number) => {
     const limit = Math.round((activeBudgetLimit * pct) / 100);
