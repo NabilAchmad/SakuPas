@@ -46,6 +46,7 @@ export default function QuickInputScreen() {
 
   const [txType, setTxType] = useState<TransactionType>('expense');
   const [amountText, setAmountText] = useState('');
+  const [multiplier, setMultiplier] = useState<number>(1);
   const [categoryId, setCategoryId] = useState('food');
   const [note, setNote] = useState('');
   const [source, setSource] = useState<'manual' | 'ocr'>('manual');
@@ -56,6 +57,9 @@ export default function QuickInputScreen() {
   const [receiptText, setReceiptText] = useState('');
   const [pickedImageUri, setPickedImageUri] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
+  const [scanStatus, setScanStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(
+    null
+  );
   const [imgAmount, setImgAmount] = useState('');
   const [imgNote, setImgNote] = useState('');
   const [feedback, setFeedback] = useState<FeedbackState>({
@@ -80,6 +84,8 @@ export default function QuickInputScreen() {
     [amountText]
   );
 
+  const totalAmount = parsedAmount * (txType === 'expense' ? multiplier : 1);
+
   const filteredCategories = useMemo(
     () => categories.filter((c) => c.defaultType === txType && c.id !== 'saving_tx'),
     [categories, txType]
@@ -96,6 +102,7 @@ export default function QuickInputScreen() {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setTxType(nextType);
     setCategoryId(nextType === 'income' ? 'salary' : 'food');
+    if (nextType === 'income') setMultiplier(1);
   };
 
   const handleAddQuickAmount = (delta: number) => {
@@ -118,9 +125,13 @@ export default function QuickInputScreen() {
 
     const asset = result.assets[0];
     setPickedImageUri(asset.uri);
+    setScanStatus(null);
 
     if (!asset.base64) {
-      showFeedback('info', 'Gambar Terpilih', 'Silakan isi nominal jika tidak terbaca otomatis.');
+      setScanStatus({
+        type: 'error',
+        text: 'Gambar tidak memuat data base64. Silakan isi nominal manual di bawah.',
+      });
       return;
     }
 
@@ -140,15 +151,22 @@ export default function QuickInputScreen() {
         setAmountText(formatNumberInput(String(parsed.amount)));
         setNote(parsed.note);
         setSource('ocr');
+        setScanStatus({
+          type: 'success',
+          text: `Terbaca ${formatIDR(parsed.amount)} (${parsed.ewalletLabel}). Periksa lalu tap Gunakan ke Form.`,
+        });
       } else {
-        showFeedback('info', 'Nominal Tidak Terdeteksi', 'Teks terbaca, tapi nominal tidak ditemukan. Silakan isi manual.');
+        setScanStatus({
+          type: 'error',
+          text: 'Teks terbaca, tapi nominal tidak ditemukan. Silakan ketik nominal di bawah.',
+        });
       }
-    } catch {
-      showFeedback(
-        'error',
-        'Scan Otomatis Gagal',
-        'Pastikan internet aktif untuk scan gambar otomatis, atau isi nominal di bawah.'
-      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Koneksi gagal';
+      setScanStatus({
+        type: 'error',
+        text: `Scan otomatis gagal (${msg}). Silakan isi nominal secara manual di bawah.`,
+      });
     } finally {
       setIsScanning(false);
     }
@@ -184,16 +202,22 @@ export default function QuickInputScreen() {
   };
 
   const handleSave = () => {
-    if (parsedAmount <= 0) {
+    if (totalAmount <= 0) {
       showFeedback('error', 'Nominal Kosong', 'Masukkan nominal transaksi lebih dari Rp 0.');
       return;
     }
 
+    const catLabel = categories.find((c) => c.id === categoryId)?.label ?? 'Transaksi';
+    const finalNote =
+      txType === 'expense' && multiplier > 1
+        ? `${note.trim() || catLabel} (${multiplier}x @ ${formatIDR(parsedAmount)})`
+        : note;
+
     addTransaction({
       type: txType,
-      amount: parsedAmount,
+      amount: totalAmount,
       categoryId,
-      note,
+      note: finalNote,
       source,
       ewalletLabel,
     });
@@ -203,6 +227,7 @@ export default function QuickInputScreen() {
     }
 
     setAmountText('');
+    setMultiplier(1);
     setNote('');
     setSource('manual');
     setEwalletLabel(undefined);
@@ -283,6 +308,41 @@ export default function QuickInputScreen() {
                   </ScalePressable>
                 ))}
               </View>
+
+              {/* Frequency Multiplier (1x, 2x, 3x) for daily repeated expenses */}
+              {txType === 'expense' && (
+                <View style={styles.multiplierWrap}>
+                  <Text style={styles.multiplierLabel}>Frekuensi:</Text>
+                  <View style={styles.multiplierRow}>
+                    {[
+                      { count: 1, label: '1×' },
+                      { count: 2, label: '2× (Pagi & Malam)' },
+                      { count: 3, label: '3×' },
+                    ].map((opt) => {
+                      const active = multiplier === opt.count;
+                      return (
+                        <Pressable
+                          key={opt.count}
+                          style={[styles.multChip, active && styles.multChipActive]}
+                          onPress={() => {
+                            triggerHaptic();
+                            setMultiplier(opt.count);
+                          }}
+                        >
+                          <Text style={[styles.multText, active && styles.multTextActive]}>
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                  {multiplier > 1 && parsedAmount > 0 && (
+                    <Text style={styles.multSummary}>
+                      {formatIDR(parsedAmount)} × {multiplier} = {formatIDR(totalAmount)}
+                    </Text>
+                  )}
+                </View>
+              )}
             </View>
           </FadeSlideIn>
 
@@ -340,7 +400,7 @@ export default function QuickInputScreen() {
           <ScalePressable style={styles.saveBtn} onPress={handleSave}>
             <Feather name="check-circle" size={18} color="#FFFFFF" />
             <Text style={styles.saveBtnText}>
-              {parsedAmount > 0 ? `Simpan ${formatIDR(parsedAmount)}` : 'Simpan Transaksi'}
+              {totalAmount > 0 ? `Simpan ${formatIDR(totalAmount)}` : 'Simpan Transaksi'}
             </Text>
           </ScalePressable>
         </View>
@@ -402,6 +462,31 @@ export default function QuickInputScreen() {
                       style={styles.previewImg}
                       resizeMode="contain"
                     />
+                    {scanStatus && (
+                      <View
+                        style={[
+                          styles.scanStatusBox,
+                          {
+                            backgroundColor:
+                              scanStatus.type === 'success' ? THEME.successBg : THEME.errorBg,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.scanStatusText,
+                            {
+                              color:
+                                scanStatus.type === 'success'
+                                  ? THEME.successText
+                                  : THEME.errorText,
+                            },
+                          ]}
+                        >
+                          {scanStatus.text}
+                        </Text>
+                      </View>
+                    )}
                     <TextInput
                       style={styles.noteInput}
                       keyboardType="numeric"
@@ -549,6 +634,48 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: THEME.primary,
   },
+  multiplierWrap: {
+    marginTop: 12,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: THEME.surfaceMuted,
+  },
+  multiplierLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.secondary,
+    marginBottom: 6,
+  },
+  multiplierRow: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  multChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 9,
+    backgroundColor: THEME.background,
+    borderWidth: 1,
+    borderColor: THEME.border,
+  },
+  multChipActive: {
+    backgroundColor: THEME.primary,
+    borderColor: THEME.primary,
+  },
+  multText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.text,
+  },
+  multTextActive: {
+    color: '#FFFFFF',
+  },
+  multSummary: {
+    marginTop: 8,
+    fontSize: 12,
+    fontWeight: '800',
+    color: THEME.primary,
+  },
   label: {
     fontSize: 12,
     fontWeight: '700',
@@ -672,6 +799,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: THEME.primary,
+  },
+  scanStatusBox: {
+    padding: 10,
+    borderRadius: 10,
+    marginBottom: 10,
+  },
+  scanStatusText: {
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 17,
   },
   modalSub: {
     fontSize: 12,

@@ -43,7 +43,12 @@ export function parseReceiptText(rawText: string): ParsedReceipt {
   let type: TransactionType = 'expense';
   if (
     lower.includes('menerima') ||
+    lower.includes('diterima') ||
     lower.includes('uang masuk') ||
+    lower.includes('dana masuk') ||
+    lower.includes('saldo masuk') ||
+    lower.includes('transfer masuk') ||
+    lower.includes('berhasil masuk') ||
     lower.includes('cashback') ||
     lower.includes('gaji') ||
     lower.includes('top up') ||

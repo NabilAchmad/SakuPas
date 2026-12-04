@@ -3,7 +3,7 @@
     "name": "SakuPas",
     "slug": "sakupas",
     "scheme": "sakupas",
-    "version": "1.0.7",
+    "version": "1.0.8",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -51,7 +51,8 @@
           "icon": "./assets/icon.png",
           "color": "#005C55"
         }
-      ]
+      ],
+      "./plugins/withNotificationListener"
     ]
   }
 }
