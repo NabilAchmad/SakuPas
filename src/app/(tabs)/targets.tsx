@@ -30,14 +30,11 @@ import {
   formatIDR,
   formatNumberInput,
   parseNumberInput,
-  simulateGoalMonths,
 } from '../../utils/financeEngine';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
-
-const SIM_PRESETS = [500000, 1000000, 2000000, 4000000];
 
 export default function TargetsScreen() {
   const {
@@ -46,16 +43,10 @@ export default function TargetsScreen() {
     contributeGoal,
     withdrawGoal,
     analytics,
-    budgetRule,
-    updateBudgetRule,
     totalBalance,
     hasSavedToday,
   } = useFinance();
 
-  const [monthlySim, setMonthlySim] = useState(
-    budgetRule.monthlySavingsTarget ??
-      Math.max(500000, analytics.netCashflow > 0 ? analytics.netCashflow : 1000000)
-  );
   const [modalVisible, setModalVisible] = useState(false);
   const [newGoalName, setNewGoalName] = useState('');
   const [newGoalTarget, setNewGoalTarget] = useState('');
@@ -98,14 +89,11 @@ export default function TargetsScreen() {
       )
     : null;
 
-  const formatTargetDate = (months: number | null) => {
-    if (months === null) return 'Isi nominal setoran';
-    if (months === 0) return 'Sudah Tercapai!';
-    const d = new Date();
-    d.setMonth(d.getMonth() + months);
-    const label = d.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
-    return `${label} (${months} bulan)`;
-  };
+  const cashflowTotal = analytics.monthlyIncome + analytics.monthlyExpense;
+  const incomeRatio = cashflowTotal > 0 ? analytics.monthlyIncome / cashflowTotal : 0;
+  const incomeDeg = Math.round(incomeRatio * 360);
+  const incomePct = cashflowTotal > 0 ? Math.round(incomeRatio * 100) : 0;
+  const expensePct = cashflowTotal > 0 ? 100 - incomePct : 0;
 
   const handleAddGoal = () => {
     const target = parseNumberInput(newGoalTarget);
@@ -196,16 +184,6 @@ export default function TargetsScreen() {
       type: 'success',
       title: 'Progres Nabung Tercatat',
       message: `${formatIDR(amt)} berhasil disisihkan dari Total Saldo ke "${name}".`,
-    });
-  };
-
-  const handleApplySavingsTarget = () => {
-    updateBudgetRule({ monthlySavingsTarget: monthlySim });
-    setFeedback({
-      visible: true,
-      type: 'success',
-      title: 'Rencana Nabung Aktif',
-      message: `${formatIDR(monthlySim)}/bln disisihkan. Batas Safe-to-Spend harian di Beranda otomatis menyesuaikan.`,
     });
   };
 
@@ -393,70 +371,115 @@ export default function TargetsScreen() {
           );
         })()}
 
-        {/* Simulasi Tabungan Bulanan */}
+        {/* Cashflow Bulan Ini (Donut Chart) */}
         <FadeSlideIn delay={100}>
           <View style={styles.card}>
-            <Text style={styles.cardTitle}>Simulasi & Sisihan Bulanan</Text>
-            <Text style={styles.cardSub}>
-              Surplus cashflow bulan ini: {formatIDR(Math.max(0, analytics.netCashflow))}
-            </Text>
-
-            <Text style={styles.fieldLabel}>Kemampuan sisih per bulan:</Text>
-            <View style={styles.amountBox}>
-              <Text style={styles.rpPrefix}>Rp</Text>
-              <TextInput
-                style={styles.amountInput}
-                keyboardType="numeric"
-                value={monthlySim > 0 ? formatNumberInput(String(monthlySim)) : ''}
-                onChangeText={(t) => setMonthlySim(parseNumberInput(t))}
-              />
+            <View style={styles.cashflowHeader}>
+              <Text style={styles.cardTitle}>Cashflow Bulan Ini</Text>
+              <View
+                style={[
+                  styles.cashflowBadge,
+                  {
+                    backgroundColor:
+                      analytics.netCashflow >= 0 ? THEME.successBg : THEME.errorBg,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.cashflowBadgeText,
+                    {
+                      color: analytics.netCashflow >= 0 ? THEME.successText : THEME.errorText,
+                    },
+                  ]}
+                >
+                  {analytics.netCashflow >= 0 ? 'Surplus' : 'Defisit'}
+                </Text>
+              </View>
             </View>
 
-            <View style={styles.presetRow}>
-              {SIM_PRESETS.map((val) => {
-                const active = monthlySim === val;
-                return (
-                  <Pressable
-                    key={val}
-                    style={[styles.presetChip, active && styles.presetChipActive]}
-                    onPress={() => setMonthlySim(val)}
-                  >
-                    <Text style={[styles.presetText, active && styles.presetTextActive]}>
-                      {formatCompactIDR(val)}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {primaryGoal && (
-              <View style={styles.resultBox}>
-                <View>
-                  <Text style={styles.resultLabel}>Estimasi tercapai</Text>
-                  <Text style={styles.resultDate}>
-                    {formatTargetDate(
-                      simulateGoalMonths(
-                        primaryGoal.targetAmount,
-                        primaryGoal.currentAmount,
-                        monthlySim
-                      ).monthsNeeded
+            <View style={styles.donutRow}>
+              <View
+                style={[
+                  styles.donutOuter,
+                  {
+                    backgroundColor:
+                      cashflowTotal > 0 ? THEME.error : THEME.surfaceMuted,
+                  },
+                ]}
+              >
+                {cashflowTotal > 0 && incomeDeg > 0 && (
+                  <>
+                    <View style={styles.donutHalfRightClip}>
+                      <View
+                        style={[
+                          styles.donutSpinner,
+                          {
+                            transform: [
+                              { rotate: `${Math.min(incomeDeg, 180) - 180}deg` },
+                            ],
+                          },
+                        ]}
+                      >
+                        <View style={styles.donutRightFill} />
+                      </View>
+                    </View>
+                    {incomeDeg > 180 && (
+                      <View style={styles.donutHalfLeftClip}>
+                        <View
+                          style={[
+                            styles.donutLeftSpinner,
+                            {
+                              transform: [{ rotate: `${incomeDeg - 360}deg` }],
+                            },
+                          ]}
+                        >
+                          <View style={styles.donutLeftFill} />
+                        </View>
+                      </View>
                     )}
+                  </>
+                )}
+                <View style={styles.donutHole}>
+                  <Text style={styles.donutCenterLabel}>
+                    {analytics.netCashflow >= 0 ? 'Surplus' : 'Defisit'}
+                  </Text>
+                  <Text
+                    style={[
+                      styles.donutCenterValue,
+                      {
+                        color:
+                          analytics.netCashflow >= 0 ? THEME.success : THEME.error,
+                      },
+                    ]}
+                  >
+                    {formatCompactIDR(Math.abs(analytics.netCashflow))}
                   </Text>
                 </View>
-                <View style={styles.realistisBadge}>
-                  <Text style={styles.realistisText}>Realistis</Text>
+              </View>
+
+              <View style={styles.legendCol}>
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: THEME.success }]} />
+                  <View style={styles.legendTextWrap}>
+                    <Text style={styles.legendLabel}>Pemasukan ({incomePct}%)</Text>
+                    <Text style={styles.legendAmount}>
+                      {formatIDR(analytics.monthlyIncome)}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.legendItem}>
+                  <View style={[styles.legendDot, { backgroundColor: THEME.error }]} />
+                  <View style={styles.legendTextWrap}>
+                    <Text style={styles.legendLabel}>Pengeluaran ({expensePct}%)</Text>
+                    <Text style={styles.legendAmount}>
+                      {formatIDR(analytics.monthlyExpense)}
+                    </Text>
+                  </View>
                 </View>
               </View>
-            )}
-
-            <ScalePressable
-              style={[styles.modalSaveBtn, { marginTop: 12 }]}
-              onPress={handleApplySavingsTarget}
-            >
-              <Text style={styles.modalSaveText}>
-                Sisihkan ke Safe-to-Spend ({formatCompactIDR(monthlySim)}/bln)
-              </Text>
-            </ScalePressable>
+            </View>
           </View>
         </FadeSlideIn>
 
@@ -888,57 +911,126 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: THEME.text,
   },
-  presetRow: {
-    flexDirection: 'row',
-    gap: 6,
-    marginBottom: 12,
-  },
-  presetChip: {
-    flex: 1,
-    paddingVertical: 7,
-    borderRadius: 8,
-    backgroundColor: THEME.surfaceMuted,
-    alignItems: 'center',
-  },
-  presetChipActive: {
-    backgroundColor: THEME.primary,
-  },
-  presetText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: THEME.secondary,
-  },
-  presetTextActive: {
-    color: '#FFFFFF',
-  },
-  resultBox: {
+  cashflowHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#E6F4F1',
-    padding: 12,
-    borderRadius: 12,
+    marginBottom: 14,
   },
-  resultLabel: {
-    fontSize: 11,
-    color: THEME.secondary,
-  },
-  resultDate: {
-    fontSize: 15,
-    fontWeight: '800',
-    color: THEME.primary,
-    marginTop: 2,
-  },
-  realistisBadge: {
-    backgroundColor: THEME.successBg,
+  cashflowBadge: {
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
   },
-  realistisText: {
+  cashflowBadgeText: {
     fontSize: 11,
     fontWeight: '700',
-    color: THEME.successText,
+  },
+  donutRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 16,
+  },
+  donutOuter: {
+    width: 112,
+    height: 112,
+    borderRadius: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  donutHalfRightClip: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: 56,
+    height: 112,
+    overflow: 'hidden',
+  },
+  donutHalfLeftClip: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 56,
+    height: 112,
+    overflow: 'hidden',
+  },
+  donutSpinner: {
+    position: 'absolute',
+    top: 0,
+    left: -56,
+    width: 112,
+    height: 112,
+  },
+  donutLeftSpinner: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 112,
+    height: 112,
+  },
+  donutRightFill: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: 56,
+    height: 112,
+    backgroundColor: THEME.success,
+  },
+  donutLeftFill: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    width: 56,
+    height: 112,
+    backgroundColor: THEME.success,
+  },
+  donutHole: {
+    width: 74,
+    height: 74,
+    borderRadius: 37,
+    backgroundColor: THEME.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  donutCenterLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: THEME.textMuted,
+  },
+  donutCenterValue: {
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 1,
+  },
+  legendCol: {
+    flex: 1,
+    gap: 12,
+  },
+  legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  legendDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  legendTextWrap: {
+    flex: 1,
+  },
+  legendLabel: {
+    fontSize: 11,
+    color: THEME.textMuted,
+    fontWeight: '600',
+  },
+  legendAmount: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: THEME.text,
+    marginTop: 1,
   },
   otherHeaderRow: {
     flexDirection: 'row',
