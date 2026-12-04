@@ -1,9 +1,10 @@
 import { BudgetBucket, BudgetRule, Category, Transaction } from '../types/finance';
 
 export const DEFAULT_CATEGORIES: Category[] = [
-  { id: 'food', label: 'Makan & Kopi', icon: 'coffee', bucket: 'needs', defaultType: 'expense' },
+  { id: 'food', label: 'Makan', icon: 'coffee', bucket: 'needs', defaultType: 'expense' },
   { id: 'transport', label: 'Transport', icon: 'navigation', bucket: 'needs', defaultType: 'expense' },
   { id: 'bills', label: 'Tagihan', icon: 'zap', bucket: 'needs', defaultType: 'expense' },
+  { id: 'snack', label: 'Jajan & Kopi', icon: 'smile', bucket: 'wants', defaultType: 'expense' },
   { id: 'shopping', label: 'Belanja', icon: 'shopping-bag', bucket: 'wants', defaultType: 'expense' },
   { id: 'entertainment', label: 'Hiburan', icon: 'film', bucket: 'wants', defaultType: 'expense' },
   { id: 'saving_tx', label: 'Tabungan', icon: 'trending-up', bucket: 'savings', defaultType: 'expense' },

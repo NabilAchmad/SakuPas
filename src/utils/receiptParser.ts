@@ -165,7 +165,9 @@ export function parseReceiptText(rawText: string): ParsedReceipt {
   let categoryId = 'shopping';
   if (type === 'income') {
     categoryId = 'salary';
-  } else if (/(kopi|cafe|resto|warung|makan|minum|gofood|shopeefood|grabfood|ayam|bakso)/i.test(lower)) {
+  } else if (/(kopi|cafe|starbucks|kenangan|janji jiwa|boba|jajan|snack)/i.test(lower)) {
+    categoryId = 'snack';
+  } else if (/(resto|warung|makan|minum|gofood|shopeefood|grabfood|ayam|bakso|nasi)/i.test(lower)) {
     categoryId = 'food';
   } else if (/(gojek|grab|bensin|parkir|tol|kereta|ojek|transport)/i.test(lower)) {
     categoryId = 'transport';

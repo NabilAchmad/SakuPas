@@ -816,14 +816,17 @@ const styles = StyleSheet.create({
   },
   quickDepositBtn: {
     backgroundColor: '#FFFFFF',
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 9,
     borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   quickDepositText: {
     color: THEME.primary,
     fontSize: 11,
     fontWeight: '800',
+    textAlign: 'center',
   },
   withdrawSmallBtn: {
     backgroundColor: 'rgba(255,255,255,0.18)',

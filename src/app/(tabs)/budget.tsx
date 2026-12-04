@@ -1,3 +1,5 @@
+import { Feather } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   LayoutAnimation,
@@ -29,9 +31,9 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 }
 
 const BUCKET_DESC: Record<BudgetBucket, string> = {
-  needs: 'Makan pokok, kos, listrik, transport',
-  wants: 'Ngopi, belanja online, hiburan',
-  savings: 'Otomatis disisihkan di awal bulan',
+  needs: 'Makan, transport, tagihan',
+  wants: 'Jajan & kopi, belanja, hiburan',
+  savings: 'Sisihan & tabungan',
 };
 
 const STATUS_STYLE = {
@@ -159,10 +161,8 @@ export default function BudgetScreen() {
         {/* Kalkulator Budget per Periode (Hari / Bulan) */}
         <FadeSlideIn delay={0}>
           <View style={styles.card}>
-            <Text style={styles.periodTitle}>Hitung Budget dari Pemasukan</Text>
-            <Text style={styles.periodSub}>
-              Misal: 100rb / 3 hari atau 500rb / 1 bulan
-            </Text>
+            <Text style={styles.periodTitle}>Hitung Budget Periode</Text>
+            <Text style={styles.periodSub}>Contoh: 100rb / 3 hari</Text>
 
             <Text style={styles.fieldLabel}>Nominal Dana Masuk (Rp)</Text>
             <TextInput
@@ -362,16 +362,32 @@ export default function BudgetScreen() {
 
                 <View style={styles.bucketFoot}>
                   <Text style={styles.footText}>{pctUsed}% terpakai</Text>
-                  <Text
-                    style={[
-                      styles.footText,
-                      { color: remaining < 0 ? THEME.error : THEME.primary, fontWeight: '700' },
-                    ]}
-                  >
-                    {remaining < 0
-                      ? `Over ${formatIDR(Math.abs(remaining))}`
-                      : `Sisa ${formatIDR(remaining)}`}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    {bucket === 'savings' && (
+                      <Pressable
+                        style={styles.nabungQuickBtn}
+                        onPress={() =>
+                          router.push({
+                            pathname: '/(tabs)/input',
+                            params: { defaultCategory: 'saving_tx' },
+                          })
+                        }
+                      >
+                        <Feather name="plus" size={12} color={THEME.primary} />
+                        <Text style={styles.nabungQuickText}>Nabung</Text>
+                      </Pressable>
+                    )}
+                    <Text
+                      style={[
+                        styles.footText,
+                        { color: remaining < 0 ? THEME.error : THEME.primary, fontWeight: '700' },
+                      ]}
+                    >
+                      {remaining < 0
+                        ? `Over ${formatIDR(Math.abs(remaining))}`
+                        : `Sisa ${formatIDR(remaining)}`}
+                    </Text>
+                  </View>
                 </View>
               </View>
             </FadeSlideIn>
@@ -471,6 +487,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 11,
     borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   saveBtnText: {
     color: '#FFFFFF',
@@ -602,5 +620,25 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: THEME.text,
+  },
+  nabungQuickBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#E6F4F1',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  nabungQuickText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.primary,
+  },
+  splitHint: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: THEME.secondary,
+    marginBottom: 8,
   },
 });

@@ -40,7 +40,10 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 const QUICK_AMOUNTS = [10000, 20000, 50000, 100000];
 
 export default function QuickInputScreen() {
-  const { openOcr } = useLocalSearchParams<{ openOcr?: string }>();
+  const { openOcr, defaultCategory } = useLocalSearchParams<{
+    openOcr?: string;
+    defaultCategory?: string;
+  }>();
   const { categories, addTransaction } = useFinance();
   const insets = useSafeAreaInsets();
 
@@ -79,6 +82,13 @@ export default function QuickInputScreen() {
     }
   }, [openOcr]);
 
+  useEffect(() => {
+    if (defaultCategory) {
+      setTxType('expense');
+      setCategoryId(defaultCategory);
+    }
+  }, [defaultCategory]);
+
   const parsedAmount = useMemo(
     () => parseNumberInput(amountText),
     [amountText]
@@ -87,7 +97,7 @@ export default function QuickInputScreen() {
   const totalAmount = parsedAmount * (txType === 'expense' ? multiplier : 1);
 
   const filteredCategories = useMemo(
-    () => categories.filter((c) => c.defaultType === txType && c.id !== 'saving_tx'),
+    () => categories.filter((c) => c.defaultType === txType),
     [categories, txType]
   );
 
