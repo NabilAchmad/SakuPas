@@ -61,7 +61,7 @@ class ${SERVICE_CLASS} : NotificationListenerService() {
             "mutasi", "debit", "kredit"
         )
 
-        private val AMOUNT_REGEX = Regex("(?i)(rp\\.?\\s*|idr\\s*)\\d+")
+        private val AMOUNT_REGEX = Regex("""(?i)(rp\\.?\\s*|idr\\s*)\\d+""")
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
