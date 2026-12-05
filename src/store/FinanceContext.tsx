@@ -52,6 +52,7 @@ interface FinanceContextValue {
   addGoal: (name: string, targetAmount: number, targetDays?: number, currentAmount?: number) => void;
   contributeGoal: (goalId: string, amount: number) => void;
   withdrawGoal: (goalId: string, amount: number, reason: string) => void;
+  useSavings: (amount: number, reason: string) => void;
   hasSavedToday: boolean;
   clearAllData: () => void;
 }
@@ -128,6 +129,22 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setTotalBalanceState((prev) =>
       input.type === 'income' ? prev + cleanAmount : prev - cleanAmount
     );
+
+    if (input.type === 'expense' && input.categoryId === 'saving_tx') {
+      setGoals((prev) =>
+        prev.length === 0
+          ? prev
+          : prev.map((g, idx) =>
+              idx === 0
+                ? {
+                    ...g,
+                    currentAmount: g.currentAmount + cleanAmount,
+                    lastSavedDateISO: newTx.dateISO,
+                  }
+                : g
+            )
+      );
+    }
   }, []);
 
   const deleteTransaction = (id: string) => {
@@ -156,40 +173,50 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     const cleanDays = Math.max(1, Math.round(targetDays));
     const now = new Date();
     const deadline = new Date(now.getFullYear(), now.getMonth(), now.getDate() + cleanDays);
+    const existingSavings =
+      goals.length === 0 && currentAmount === 0 ? analytics.bucketStatus.savings.spent : 0;
+    const initialAmount = Math.round(currentAmount > 0 ? currentAmount : existingSavings);
+
     setGoals((prev) => [
       ...prev,
       {
         id: `goal-${Date.now()}`,
         name: name.trim(),
         targetAmount: Math.round(targetAmount),
-        currentAmount: Math.round(currentAmount),
+        currentAmount: initialAmount,
         targetDays: cleanDays,
         deadlineISO: deadline.toISOString(),
+        lastSavedDateISO: initialAmount > 0 ? now.toISOString() : undefined,
       },
     ]);
   };
 
   const contributeGoal = (goalId: string, amount: number) => {
     if (amount <= 0) return;
+    const cleanAmount = Math.round(amount);
     const nowISO = new Date().toISOString();
     setGoals((prev) =>
       prev.map((g) =>
         g.id === goalId
           ? {
               ...g,
-              currentAmount: g.currentAmount + Math.round(amount),
+              currentAmount: g.currentAmount + cleanAmount,
               lastSavedDateISO: nowISO,
             }
           : g
       )
     );
-    addTransaction({
+    const newTx: Transaction = {
+      id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       type: 'expense',
-      amount,
+      amount: cleanAmount,
       categoryId: 'saving_tx',
       note: 'Sisihkan Target Tabungan',
+      dateISO: nowISO,
       source: 'manual',
-    });
+    };
+    setTransactions((prev) => [newTx, ...prev]);
+    setTotalBalanceState((prev) => prev - cleanAmount);
   };
 
   const withdrawGoal = (goalId: string, amount: number, reason: string) => {
@@ -217,6 +244,28 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
       isSavingsUsage: true,
     };
 
+    setTransactions((prev) => [newTx, ...prev]);
+  };
+
+  const useSavings = (amount: number, reason: string) => {
+    if (amount <= 0) return;
+    const cleanAmount = Math.round(amount);
+    const primaryGoal = goals[0];
+    if (primaryGoal) {
+      withdrawGoal(primaryGoal.id, cleanAmount, reason);
+      return;
+    }
+
+    const newTx: Transaction = {
+      id: `tx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      type: 'expense',
+      amount: cleanAmount,
+      categoryId: 'saving_tx',
+      note: `Pakai Tabungan: ${reason.trim()}`,
+      dateISO: new Date().toISOString(),
+      source: 'manual',
+      isSavingsUsage: true,
+    };
     setTransactions((prev) => [newTx, ...prev]);
   };
 
@@ -283,6 +332,7 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         addGoal,
         contributeGoal,
         withdrawGoal,
+        useSavings,
         hasSavedToday,
         clearAllData,
       }}

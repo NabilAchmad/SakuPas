@@ -1,8 +1,10 @@
 import { Feather } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  KeyboardAvoidingView,
   LayoutAnimation,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -43,7 +45,13 @@ const STATUS_STYLE = {
 };
 
 export default function BudgetScreen() {
-  const { budgetRule, updateBudgetRule, analytics } = useFinance();
+  const { budgetRule, updateBudgetRule, analytics, transactions, categories, goals, useSavings } =
+    useFinance();
+
+  const [selectedBucket, setSelectedBucket] = useState<BudgetBucket | null>(null);
+  const [showWithdrawForm, setShowWithdrawForm] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawReason, setWithdrawReason] = useState('');
 
   const [mode, setMode] = useState<'503020' | 'custom'>(
     budgetRule.needsPct === 50 && budgetRule.wantsPct === 30 ? '503020' : 'custom'
@@ -148,6 +156,87 @@ export default function BudgetScreen() {
       type: 'success',
       title: 'Budget Periode Diterapkan',
       message: `Dari ${formatIDR(parsedPeriodAmt)} / ${parsedDuration} ${unitLabel}, jatah jajan amanmu ${formatIDR(periodCalc.dailySpendable)}/hari dan tabungan ${formatIDR(periodCalc.periodSavings)}.`,
+    });
+  };
+
+  const categoryMap = useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories]
+  );
+
+  const bucketTransactions = useMemo(() => {
+    if (!selectedBucket) return [];
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+
+    return transactions.filter((tx) => {
+      const d = new Date(tx.dateISO);
+      if (d.getFullYear() !== y || d.getMonth() !== m) return false;
+      if (tx.type !== 'expense') return false;
+
+      if (selectedBucket === 'savings') {
+        if (tx.isSavingsUsage) return true;
+        return (categoryMap.get(tx.categoryId)?.bucket ?? 'wants') === 'savings';
+      }
+
+      if (tx.isSavingsUsage) return false;
+      return (categoryMap.get(tx.categoryId)?.bucket ?? 'wants') === selectedBucket;
+    });
+  }, [selectedBucket, transactions, categoryMap]);
+
+  const openBucketDetail = (bucket: BudgetBucket) => {
+    setSelectedBucket(bucket);
+    setShowWithdrawForm(false);
+    setWithdrawAmount('');
+    setWithdrawReason('');
+  };
+
+  const handleConfirmSavingsWithdraw = () => {
+    const amt = parseNumberInput(withdrawAmount);
+    const availableSavings = analytics.bucketStatus.savings.spent;
+
+    if (amt <= 0) {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Nominal Kosong',
+        message: 'Masukkan nominal tabungan yang terpakai.',
+      });
+      return;
+    }
+    if (amt > availableSavings) {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Melebihi Saldo Tabungan',
+        message: `Saldo tabungan bulan ini tersisa ${formatIDR(availableSavings)}.`,
+      });
+      return;
+    }
+    if (!withdrawReason.trim()) {
+      setFeedback({
+        visible: true,
+        type: 'error',
+        title: 'Alasan Belum Diisi',
+        message: 'Isi keperluan pemakaian tabungan agar tercatat rapi.',
+      });
+      return;
+    }
+
+    useSavings(amt, withdrawReason);
+    const primaryGoalName = goals[0]?.name;
+    setShowWithdrawForm(false);
+    setWithdrawAmount('');
+    setWithdrawReason('');
+    setSelectedBucket(null);
+    setFeedback({
+      visible: true,
+      type: 'success',
+      title: 'Pemakaian Tabungan Tercatat',
+      message: primaryGoalName
+        ? `${formatIDR(amt)} dikurangi dari Tabungan & Target "${primaryGoalName}".`
+        : `${formatIDR(amt)} dikurangi dari Tabungan bulan ini.`,
     });
   };
 
@@ -336,7 +425,10 @@ export default function BudgetScreen() {
 
           return (
             <FadeSlideIn key={bucket} delay={idx * 70}>
-              <View style={styles.card}>
+              <Pressable
+                style={({ pressed }) => [styles.card, pressed && { opacity: 0.92 }]}
+                onPress={() => openBucketDetail(bucket)}
+              >
                 <View style={styles.bucketTop}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.bucketTitle}>
@@ -344,8 +436,11 @@ export default function BudgetScreen() {
                     </Text>
                     <Text style={styles.bucketDesc}>{BUCKET_DESC[bucket]}</Text>
                   </View>
-                  <View style={[styles.badge, { backgroundColor: st.bg }]}>
-                    <Text style={[styles.badgeText, { color: st.text }]}>{st.label}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <View style={[styles.badge, { backgroundColor: st.bg }]}>
+                      <Text style={[styles.badgeText, { color: st.text }]}>{st.label}</Text>
+                    </View>
+                    <Feather name="chevron-right" size={16} color={THEME.textMuted} />
                   </View>
                 </View>
 
@@ -366,12 +461,13 @@ export default function BudgetScreen() {
                     {bucket === 'savings' && (
                       <Pressable
                         style={styles.nabungQuickBtn}
-                        onPress={() =>
+                        onPress={(e) => {
+                          e.stopPropagation();
                           router.push({
                             pathname: '/(tabs)/input',
                             params: { defaultCategory: 'saving_tx' },
-                          })
-                        }
+                          });
+                        }}
                       >
                         <Feather name="plus" size={12} color={THEME.primary} />
                         <Text style={styles.nabungQuickText}>Nabung</Text>
@@ -389,11 +485,148 @@ export default function BudgetScreen() {
                     </Text>
                   </View>
                 </View>
-              </View>
+              </Pressable>
             </FadeSlideIn>
           );
         })}
       </ScrollView>
+
+      {/* Modal Detail Pengeluaran per Bucket */}
+      <Modal
+        visible={selectedBucket !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedBucket(null)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.modalBackdrop}
+        >
+          <View style={styles.modalCard}>
+            {selectedBucket && (
+              <>
+                <View style={styles.modalHeader}>
+                  <View>
+                    <Text style={styles.modalTitle}>
+                      {analytics.bucketStatus[selectedBucket].label.split(' (')[0]} Bulan Ini
+                    </Text>
+                    <Text style={styles.modalSubtitle}>
+                      Total:{' '}
+                      <Text style={{ fontWeight: '800', color: THEME.primary }}>
+                        {formatIDR(analytics.bucketStatus[selectedBucket].spent)}
+                      </Text>
+                    </Text>
+                  </View>
+                  <Pressable onPress={() => setSelectedBucket(null)} hitSlop={8}>
+                    <Feather name="x" size={20} color={THEME.textMuted} />
+                  </Pressable>
+                </View>
+
+                {selectedBucket === 'savings' && !showWithdrawForm && (
+                  <ScalePressable
+                    style={styles.useSavingsBtn}
+                    onPress={() => setShowWithdrawForm(true)}
+                  >
+                    <Feather name="arrow-up-right" size={15} color="#FFFFFF" />
+                    <Text style={styles.useSavingsBtnText}>Pakai Tabungan</Text>
+                  </ScalePressable>
+                )}
+
+                {selectedBucket === 'savings' && showWithdrawForm && (
+                  <View style={styles.withdrawBox}>
+                    <Text style={styles.withdrawTitle}>Catat Pemakaian Tabungan</Text>
+                    {goals[0] && (
+                      <Text style={styles.withdrawSyncNote}>
+                        Otomatis mengurangi Target &ldquo;{goals[0].name}&rdquo;.
+                      </Text>
+                    )}
+                    <View style={styles.withdrawInputRow}>
+                      <Text style={styles.withdrawRp}>Rp</Text>
+                      <TextInput
+                        style={styles.withdrawInput}
+                        keyboardType="numeric"
+                        placeholder="Nominal terpakai"
+                        placeholderTextColor={THEME.textMuted}
+                        value={withdrawAmount}
+                        onChangeText={(t) => setWithdrawAmount(formatNumberInput(t))}
+                      />
+                    </View>
+                    <TextInput
+                      style={styles.withdrawReasonInput}
+                      placeholder="Keperluan (misal servis motor)"
+                      placeholderTextColor={THEME.textMuted}
+                      value={withdrawReason}
+                      onChangeText={setWithdrawReason}
+                    />
+                    <View style={styles.withdrawActions}>
+                      <Pressable
+                        style={styles.withdrawCancelBtn}
+                        onPress={() => setShowWithdrawForm(false)}
+                      >
+                        <Text style={styles.withdrawCancelText}>Batal</Text>
+                      </Pressable>
+                      <ScalePressable
+                        style={styles.withdrawSaveBtn}
+                        onPress={handleConfirmSavingsWithdraw}
+                      >
+                        <Text style={styles.withdrawSaveText}>Simpan</Text>
+                      </ScalePressable>
+                    </View>
+                  </View>
+                )}
+
+                <ScrollView
+                  style={styles.txList}
+                  showsVerticalScrollIndicator={false}
+                >
+                  {bucketTransactions.length === 0 ? (
+                    <Text style={styles.emptyTxText}>
+                      Belum ada transaksi di kategori ini bulan ini.
+                    </Text>
+                  ) : (
+                    bucketTransactions.map((tx) => {
+                      const cat = categoryMap.get(tx.categoryId);
+                      const d = new Date(tx.dateISO);
+                      const dateLabel = d.toLocaleDateString('id-ID', {
+                        day: '2-digit',
+                        month: 'short',
+                      });
+                      const isUsage = Boolean(tx.isSavingsUsage);
+                      return (
+                        <View key={tx.id} style={styles.txRow}>
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.txNote} numberOfLines={1}>
+                              {tx.note}
+                            </Text>
+                            <Text style={styles.txMeta}>
+                              {cat?.label ?? 'Lainnya'} · {dateLabel}
+                            </Text>
+                          </View>
+                          <Text
+                            style={[
+                              styles.txAmount,
+                              {
+                                color: isUsage
+                                  ? THEME.error
+                                  : selectedBucket === 'savings'
+                                  ? THEME.success
+                                  : THEME.text,
+                              },
+                            ]}
+                          >
+                            {isUsage ? '-' : ''}
+                            {formatIDR(tx.amount)}
+                          </Text>
+                        </View>
+                      );
+                    })
+                  )}
+                </ScrollView>
+              </>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
 
       <FeedbackModal
         state={feedback}
@@ -640,5 +873,160 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: THEME.secondary,
     marginBottom: 8,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  modalCard: {
+    backgroundColor: THEME.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    maxHeight: '80%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  modalTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: THEME.text,
+  },
+  modalSubtitle: {
+    fontSize: 12,
+    color: THEME.textMuted,
+    marginTop: 2,
+  },
+  useSavingsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: THEME.error,
+    paddingVertical: 10,
+    borderRadius: 12,
+    marginBottom: 12,
+  },
+  useSavingsBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  withdrawBox: {
+    backgroundColor: THEME.surfaceMuted,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+    gap: 8,
+  },
+  withdrawTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: THEME.text,
+  },
+  withdrawSyncNote: {
+    fontSize: 11,
+    color: THEME.primary,
+    fontWeight: '600',
+  },
+  withdrawInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: THEME.surface,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 10,
+  },
+  withdrawRp: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: THEME.textMuted,
+    marginRight: 6,
+  },
+  withdrawInput: {
+    flex: 1,
+    paddingVertical: 8,
+    fontSize: 15,
+    fontWeight: '700',
+    color: THEME.text,
+  },
+  withdrawReasonInput: {
+    backgroundColor: THEME.surface,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 13,
+    color: THEME.text,
+  },
+  withdrawActions: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 2,
+  },
+  withdrawCancelBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    backgroundColor: THEME.surface,
+    alignItems: 'center',
+  },
+  withdrawCancelText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: THEME.textMuted,
+  },
+  withdrawSaveBtn: {
+    flex: 1,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: THEME.primary,
+    alignItems: 'center',
+  },
+  withdrawSaveText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  txList: {
+    maxHeight: 340,
+  },
+  emptyTxText: {
+    textAlign: 'center',
+    color: THEME.textMuted,
+    fontSize: 13,
+    paddingVertical: 24,
+  },
+  txRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.border,
+    gap: 10,
+  },
+  txNote: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: THEME.text,
+  },
+  txMeta: {
+    fontSize: 11,
+    color: THEME.textMuted,
+    marginTop: 2,
+  },
+  txAmount: {
+    fontSize: 13,
+    fontWeight: '800',
   },
 });

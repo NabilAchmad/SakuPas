@@ -162,12 +162,17 @@ export function computeMonthlyAnalytics(
     savings: 0,
   };
 
+  let savingsUsedThisMonth = 0;
   const categoryTotals = new Map<string, number>();
 
   for (const tx of transactions) {
-    if (tx.isSavingsUsage) continue;
     const d = new Date(tx.dateISO);
     if (d.getFullYear() !== year || d.getMonth() !== month) continue;
+
+    if (tx.isSavingsUsage) {
+      savingsUsedThisMonth += tx.amount;
+      continue;
+    }
 
     if (tx.type === 'income') {
       monthlyIncome += tx.amount;
@@ -185,6 +190,8 @@ export function computeMonthlyAnalytics(
 
     categoryTotals.set(tx.categoryId, (categoryTotals.get(tx.categoryId) ?? 0) + tx.amount);
   }
+
+  bucketSpent.savings = Math.max(0, bucketSpent.savings - savingsUsedThisMonth);
 
   const netCashflow = monthlyIncome - monthlyExpense;
   const activeBudgetLimit =
