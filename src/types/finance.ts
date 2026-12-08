@@ -28,6 +28,7 @@ export interface BudgetRule {
   savingsPct: number;
   monthlyBudgetLimit: number;
   monthlySavingsTarget?: number;
+  savingIntervalDays?: number;
 }
 
 export interface SavingsGoal {

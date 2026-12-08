@@ -301,6 +301,8 @@ export interface DailyGoalPlan {
   remaining: number;
   targetDays: number;
   dailyRequired: number;
+  cycleRequired: number;
+  intervalDays: number;
   monthlyRequired: number;
   savedToday: boolean;
   canCoverFromBalance: boolean;
@@ -317,6 +319,22 @@ export function isSameDayISO(isoA?: string, now: Date = new Date()): boolean {
   );
 }
 
+export function isSavedInCycle(
+  isoA?: string,
+  intervalDays: number = 1,
+  now: Date = new Date()
+): boolean {
+  if (!isoA) return false;
+  const cleanInterval = Math.max(1, Math.round(intervalDays));
+  if (cleanInterval <= 1) return isSameDayISO(isoA, now);
+
+  const d = new Date(isoA);
+  const savedDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const diffDays = Math.floor((todayStart - savedDay) / (1000 * 60 * 60 * 24));
+  return diffDays >= 0 && diffDays < cleanInterval;
+}
+
 export function computeDailyGoalPlan(
   targetAmount: number,
   currentAmount: number,
@@ -325,10 +343,12 @@ export function computeDailyGoalPlan(
   totalBalance: number,
   monthlyIncome: number,
   deadlineISO?: string,
+  intervalDays: number = 1,
   now: Date = new Date()
 ): DailyGoalPlan {
   const remaining = Math.max(0, targetAmount - currentAmount);
-  const savedToday = isSameDayISO(lastSavedDateISO, now);
+  const cleanInterval = Math.max(1, Math.round(intervalDays));
+  const savedToday = isSavedInCycle(lastSavedDateISO, cleanInterval, now);
 
   let remainingDays = Math.max(1, targetDays);
   if (deadlineISO) {
@@ -342,8 +362,10 @@ export function computeDailyGoalPlan(
   // If today's saving is already done, calculate requirement across the remaining days starting tomorrow
   const effectiveDays = savedToday ? Math.max(1, remainingDays - 1) : remainingDays;
   const dailyRequired = remaining > 0 ? Math.ceil(remaining / effectiveDays) : 0;
+  const cycleRequired =
+    remaining > 0 ? Math.min(remaining, dailyRequired * Math.min(cleanInterval, effectiveDays)) : 0;
   const monthlyRequired = dailyRequired * 30;
-  const canCoverFromBalance = totalBalance >= dailyRequired;
+  const canCoverFromBalance = totalBalance >= cycleRequired;
   const incomeSharePct =
     monthlyIncome > 0 ? Math.round((monthlyRequired / monthlyIncome) * 100) : null;
 
@@ -351,6 +373,8 @@ export function computeDailyGoalPlan(
     remaining,
     targetDays: remainingDays,
     dailyRequired,
+    cycleRequired,
+    intervalDays: cleanInterval,
     monthlyRequired,
     savedToday,
     canCoverFromBalance,

@@ -19,7 +19,9 @@ export function NotificationAccessCard() {
     goals,
     totalBalance,
     analytics,
+    budgetRule,
   } = useFinance();
+  const savingIntervalDays = Math.max(1, budgetRule.savingIntervalDays ?? 1);
   const [confirmModalVisible, setConfirmModalVisible] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState>({
     visible: false,
@@ -36,7 +38,9 @@ export function NotificationAccessCard() {
         activeGoal.targetDays ?? 30,
         activeGoal.lastSavedDateISO,
         totalBalance,
-        analytics.monthlyIncome
+        analytics.monthlyIncome,
+        activeGoal.deadlineISO,
+        savingIntervalDays
       )
     : null;
 
@@ -65,7 +69,8 @@ export function NotificationAccessCard() {
   const handleTestNotification = async () => {
     const ok = await sendInstantSavingReminder(
       activeGoal?.name ?? null,
-      activePlan?.dailyRequired ?? 0
+      activePlan?.cycleRequired ?? 0,
+      savingIntervalDays
     );
     setConfirmModalVisible(false);
     if (ok) {

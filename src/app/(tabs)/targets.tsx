@@ -43,9 +43,14 @@ export default function TargetsScreen() {
     contributeGoal,
     withdrawGoal,
     analytics,
+    budgetRule,
     totalBalance,
     hasSavedToday,
   } = useFinance();
+
+  const savingIntervalDays = Math.max(1, budgetRule.savingIntervalDays ?? 1);
+  const cycleUnitLabel = savingIntervalDays > 1 ? `${savingIntervalDays} Hari` : 'Hari';
+  const cycleShortLabel = savingIntervalDays > 1 ? `/${savingIntervalDays} hr` : '/hr';
 
   const [modalVisible, setModalVisible] = useState(false);
   const [newGoalName, setNewGoalName] = useState('');
@@ -85,7 +90,8 @@ export default function TargetsScreen() {
         primaryGoal.lastSavedDateISO,
         totalBalance,
         analytics.monthlyIncome,
-        primaryGoal.deadlineISO
+        primaryGoal.deadlineISO,
+        savingIntervalDays
       )
     : null;
 
@@ -265,7 +271,11 @@ export default function TargetsScreen() {
                   ]}
                 >
                   {hasSavedToday
-                    ? 'Progres Nabung Hari Ini Tercatat'
+                    ? savingIntervalDays > 1
+                      ? `Progres Nabung (${savingIntervalDays} Hari) Tercatat`
+                      : 'Progres Nabung Hari Ini Tercatat'
+                    : savingIntervalDays > 1
+                    ? `Waktunya Nabung (Siklus ${savingIntervalDays} Hari)`
                     : 'Belum Ada Progres Nabung Hari Ini'}
                 </Text>
               </View>
@@ -276,8 +286,8 @@ export default function TargetsScreen() {
                 ]}
               >
                 {hasSavedToday
-                  ? `Bagus! Kamu sudah menyisihkan untuk target "${primaryGoal.name}" hari ini.`
-                  : `Minimal sisihkan ${formatIDR(primaryPlan.dailyRequired)}/hari dari total saldo agar "${primaryGoal.name}" tercapai tepat waktu.`}
+                  ? `Bagus! Kamu sudah menyisihkan untuk target "${primaryGoal.name}".`
+                  : `Minimal sisihkan ${formatIDR(primaryPlan.cycleRequired)}/${savingIntervalDays > 1 ? `${savingIntervalDays} hari` : 'hari'} dari total saldo agar "${primaryGoal.name}" tercapai tepat waktu.`}
               </Text>
             </View>
           </FadeSlideIn>
@@ -323,15 +333,17 @@ export default function TargetsScreen() {
                   trackColor="rgba(255,255,255,0.2)"
                 />
 
-                {/* Daily Minimum Breakdown */}
+                {/* Daily / Cycle Minimum Breakdown */}
                 <View style={styles.dailyBox}>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.dailyLabel}>Minimal Nabung / Hari</Text>
+                    <Text style={styles.dailyLabel}>Minimal Nabung / {cycleUnitLabel}</Text>
                     <Text style={styles.dailyAmount}>
-                      {formatIDR(primaryPlan.dailyRequired)}
+                      {formatIDR(primaryPlan.cycleRequired)}
                     </Text>
                     <Text style={styles.dailyMeta}>
-                      {primaryPlan.incomeSharePct !== null
+                      {savingIntervalDays > 1
+                        ? `Setara ${formatIDR(primaryPlan.dailyRequired)}/hari`
+                        : primaryPlan.incomeSharePct !== null
                         ? `≈ ${primaryPlan.incomeSharePct}% dari pemasukan bulan ini`
                         : `Setara ${formatCompactIDR(primaryPlan.monthlyRequired)}/bln`}
                     </Text>
@@ -344,7 +356,7 @@ export default function TargetsScreen() {
                           openDepositModal(
                             primaryGoal.id,
                             primaryGoal.name,
-                            primaryPlan.dailyRequired,
+                            primaryPlan.cycleRequired,
                             primaryPlan.remaining
                           )
                         }
@@ -507,7 +519,8 @@ export default function TargetsScreen() {
                     g.lastSavedDateISO,
                     totalBalance,
                     analytics.monthlyIncome,
-                    g.deadlineISO
+                    g.deadlineISO,
+                    savingIntervalDays
                   );
                   return (
                     <View key={g.id} style={styles.otherGoalItem}>
@@ -523,7 +536,7 @@ export default function TargetsScreen() {
                       />
                       <View style={styles.otherGoalFoot}>
                         <Text style={styles.otherGoalSub}>
-                          {formatCompactIDR(g.currentAmount)} / {formatCompactIDR(g.targetAmount)} · Min {formatCompactIDR(plan.dailyRequired)}/hr
+                          {formatCompactIDR(g.currentAmount)} / {formatCompactIDR(g.targetAmount)} · Min {formatCompactIDR(plan.cycleRequired)}{cycleShortLabel}
                         </Text>
                         <View style={{ flexDirection: 'row', gap: 10 }}>
                           {g.currentAmount > 0 && (
@@ -545,7 +558,7 @@ export default function TargetsScreen() {
                                 openDepositModal(
                                   g.id,
                                   g.name,
-                                  plan.dailyRequired,
+                                  plan.cycleRequired,
                                   plan.remaining
                                 )
                               }

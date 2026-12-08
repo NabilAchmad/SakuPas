@@ -90,7 +90,7 @@ function BrandedSplashGate({ children }: { children: React.ReactNode }) {
             </View>
           </Animated.View>
           <Text style={[styles.splashVersion, { bottom: Math.max(insets.bottom, 16) + 18 }]}>
-            v{Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '1.0.22'}
+            v{Constants.expoConfig?.version ?? Constants.nativeAppVersion ?? '1.0.23'}
           </Text>
         </Animated.View>
       )}

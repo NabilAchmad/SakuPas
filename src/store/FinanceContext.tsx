@@ -13,6 +13,7 @@ import {
   MonthlyAnalytics,
   computeDailyGoalPlan,
   computeMonthlyAnalytics,
+  isSavedInCycle,
 } from '../utils/financeEngine';
 import { syncSavingReminderNotification } from '../utils/savingNotifications';
 
@@ -269,18 +270,12 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     setTransactions((prev) => [newTx, ...prev]);
   };
 
+  const savingIntervalDays = Math.max(1, budgetRule.savingIntervalDays ?? 1);
+
   const hasSavedToday = useMemo(() => {
     const now = new Date();
-    return goals.some((g) => {
-      if (!g.lastSavedDateISO) return false;
-      const d = new Date(g.lastSavedDateISO);
-      return (
-        d.getFullYear() === now.getFullYear() &&
-        d.getMonth() === now.getMonth() &&
-        d.getDate() === now.getDate()
-      );
-    });
-  }, [goals]);
+    return goals.some((g) => isSavedInCycle(g.lastSavedDateISO, savingIntervalDays, now));
+  }, [goals, savingIntervalDays]);
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -293,17 +288,27 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
           activeGoal.lastSavedDateISO,
           totalBalance,
           analytics.monthlyIncome,
-          activeGoal.deadlineISO
+          activeGoal.deadlineISO,
+          savingIntervalDays
         )
       : null;
 
     syncSavingReminderNotification(
       activeGoal?.name ?? null,
-      plan?.dailyRequired ?? 0,
+      plan?.cycleRequired ?? 0,
       hasSavedToday,
-      notifAccessConfirmed
+      notifAccessConfirmed,
+      savingIntervalDays
     );
-  }, [isHydrated, goals, totalBalance, analytics.monthlyIncome, hasSavedToday, notifAccessConfirmed]);
+  }, [
+    isHydrated,
+    goals,
+    totalBalance,
+    analytics.monthlyIncome,
+    hasSavedToday,
+    notifAccessConfirmed,
+    savingIntervalDays,
+  ]);
 
   const clearAllData = () => {
     setTotalBalanceState(0);

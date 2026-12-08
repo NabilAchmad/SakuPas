@@ -35,14 +35,15 @@ export async function requestAppNotificationPermission(): Promise<boolean> {
 
 export async function syncSavingReminderNotification(
   activeGoalName: string | null,
-  dailyRequired: number,
-  hasSavedToday: boolean,
-  enabled: boolean
+  requiredAmount: number,
+  hasSavedInCycle: boolean,
+  enabled: boolean,
+  intervalDays: number = 1
 ): Promise<void> {
   if (Platform.OS === 'web') return;
   try {
     await Notifications.cancelAllScheduledNotificationsAsync();
-    if (!enabled || !activeGoalName || dailyRequired <= 0 || hasSavedToday) {
+    if (!enabled || !activeGoalName || requiredAmount <= 0 || hasSavedInCycle) {
       return;
     }
 
@@ -51,10 +52,28 @@ export async function syncSavingReminderNotification(
 
     await ensureNotificationChannel();
 
+    const cleanInterval = Math.max(1, Math.round(intervalDays));
+    if (cleanInterval > 1) {
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: `Pengingat Nabung (${cleanInterval} Hari Sekali)`,
+          body: `Minimal sisihkan ${formatIDR(requiredAmount)} dari total saldo untuk target "${activeGoalName}" (${cleanInterval} hari).`,
+          sound: 'default',
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+          seconds: cleanInterval * 24 * 60 * 60,
+          repeats: true,
+          channelId: CHANNEL_ID,
+        },
+      });
+      return;
+    }
+
     await Notifications.scheduleNotificationAsync({
       content: {
         title: 'Belum Ada Progres Nabung Hari Ini',
-        body: `Minimal sisihkan ${formatIDR(dailyRequired)} dari total saldo untuk target "${activeGoalName}".`,
+        body: `Minimal sisihkan ${formatIDR(requiredAmount)} dari total saldo untuk target "${activeGoalName}".`,
         sound: 'default',
       },
       trigger: {
@@ -71,15 +90,18 @@ export async function syncSavingReminderNotification(
 
 export async function sendInstantSavingReminder(
   goalName: string | null,
-  dailyRequired: number
+  requiredAmount: number,
+  intervalDays: number = 1
 ): Promise<boolean> {
   const granted = await requestAppNotificationPermission();
   if (!granted) return false;
 
+  const cleanInterval = Math.max(1, Math.round(intervalDays));
+  const periodSuffix = cleanInterval > 1 ? ` per ${cleanInterval} hari` : ' hari ini';
   const body =
-    goalName && dailyRequired > 0
-      ? `Belum ada progres nabung hari ini. Minimal sisihkan ${formatIDR(dailyRequired)} untuk "${goalName}".`
-      : 'Pengingat harian SakuPas aktif! Cek target tabunganmu hari ini.';
+    goalName && requiredAmount > 0
+      ? `Minimal sisihkan ${formatIDR(requiredAmount)}${periodSuffix} untuk "${goalName}".`
+      : 'Pengingat SakuPas aktif! Cek target tabunganmu hari ini.';
 
   await Notifications.scheduleNotificationAsync({
     content: {

@@ -116,6 +116,7 @@ export default function BudgetScreen() {
       needsPct: n,
       wantsPct: w,
       savingsPct: s,
+      savingIntervalDays: 1,
     });
     setFeedback({
       visible: true,
@@ -149,6 +150,7 @@ export default function BudgetScreen() {
     updateBudgetRule({
       monthlyBudgetLimit: periodCalc.monthlyEquivalent,
       monthlySavingsTarget: periodCalc.monthlySavings,
+      savingIntervalDays: periodUnit === 'day' ? parsedDuration : 1,
     });
     const unitLabel = periodUnit === 'day' ? 'hari' : 'bulan';
     setFeedback({
