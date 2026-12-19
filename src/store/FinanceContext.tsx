@@ -48,12 +48,23 @@ interface FinanceContextValue {
   setNotifAccessConfirmed: (confirmed: boolean) => void;
   setTotalBalance: (balance: number) => void;
   addTransaction: (input: AddTransactionInput) => void;
+  editTransaction: (
+    id: string,
+    updates: { type: TransactionType; amount: number; categoryId: string; note: string }
+  ) => void;
   deleteTransaction: (id: string) => void;
   updateBudgetRule: (rule: Partial<BudgetRule>) => void;
   addGoal: (name: string, targetAmount: number, targetDays?: number, currentAmount?: number) => void;
+  updateGoal: (
+    goalId: string,
+    updates: { name: string; targetAmount: number; targetDays: number }
+  ) => void;
+  deleteGoal: (goalId: string) => void;
   contributeGoal: (goalId: string, amount: number) => void;
   withdrawGoal: (goalId: string, amount: number, reason: string) => void;
   useSavings: (amount: number, reason: string) => void;
+  exportBackupJson: () => string;
+  importBackupJson: (raw: string) => { ok: boolean; message: string };
   hasSavedToday: boolean;
   clearAllData: () => void;
 }
@@ -148,6 +159,36 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const editTransaction = (
+    id: string,
+    updates: { type: TransactionType; amount: number; categoryId: string; note: string }
+  ) => {
+    const target = transactions.find((t) => t.id === id);
+    const cleanAmount = Math.round(updates.amount);
+    if (!target || cleanAmount <= 0) return;
+
+    setTransactions((prev) =>
+      prev.map((t) =>
+        t.id === id
+          ? {
+              ...t,
+              type: updates.type,
+              amount: cleanAmount,
+              categoryId: updates.categoryId,
+              note: updates.note.trim() || 'Transaksi',
+            }
+          : t
+      )
+    );
+
+    if (!target.isSavingsUsage) {
+      setTotalBalanceState((prev) => {
+        const reverted = target.type === 'income' ? prev - target.amount : prev + target.amount;
+        return updates.type === 'income' ? reverted + cleanAmount : reverted - cleanAmount;
+      });
+    }
+  };
+
   const deleteTransaction = (id: string) => {
     const target = transactions.find((t) => t.id === id);
     if (!target) return;
@@ -190,6 +231,33 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         lastSavedDateISO: initialAmount > 0 ? now.toISOString() : undefined,
       },
     ]);
+  };
+
+  const updateGoal = (
+    goalId: string,
+    updates: { name: string; targetAmount: number; targetDays: number }
+  ) => {
+    if (!updates.name.trim() || updates.targetAmount <= 0) return;
+    const cleanDays = Math.max(1, Math.round(updates.targetDays));
+    const now = new Date();
+    const deadline = new Date(now.getFullYear(), now.getMonth(), now.getDate() + cleanDays);
+    setGoals((prev) =>
+      prev.map((g) =>
+        g.id === goalId
+          ? {
+              ...g,
+              name: updates.name.trim(),
+              targetAmount: Math.round(updates.targetAmount),
+              targetDays: cleanDays,
+              deadlineISO: deadline.toISOString(),
+            }
+          : g
+      )
+    );
+  };
+
+  const deleteGoal = (goalId: string) => {
+    setGoals((prev) => prev.filter((g) => g.id !== goalId));
   };
 
   const contributeGoal = (goalId: string, amount: number) => {
@@ -310,6 +378,57 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
     savingIntervalDays,
   ]);
 
+  const exportBackupJson = () => {
+    return JSON.stringify(
+      {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        totalBalance,
+        transactions,
+        budgetRule,
+        goals,
+        notifAccessConfirmed,
+      },
+      null,
+      2
+    );
+  };
+
+  const importBackupJson = (raw: string): { ok: boolean; message: string } => {
+    try {
+      const parsed = JSON.parse(raw.trim());
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        typeof parsed.totalBalance !== 'number' ||
+        !Array.isArray(parsed.transactions) ||
+        !parsed.budgetRule ||
+        !Array.isArray(parsed.goals)
+      ) {
+        return {
+          ok: false,
+          message: 'Format JSON backup tidak valid. Pastikan memakai hasil export SakuPas.',
+        };
+      }
+      setTotalBalanceState(Math.max(0, Math.round(parsed.totalBalance)));
+      setTransactions(parsed.transactions);
+      setBudgetRule({ ...DEFAULT_BUDGET_RULE, ...parsed.budgetRule });
+      setGoals(parsed.goals);
+      if (typeof parsed.notifAccessConfirmed === 'boolean') {
+        setNotifAccessConfirmed(parsed.notifAccessConfirmed);
+      }
+      return {
+        ok: true,
+        message: `Berhasil memulihkan ${parsed.transactions.length} transaksi dan ${parsed.goals.length} target.`,
+      };
+    } catch {
+      return {
+        ok: false,
+        message: 'Teks JSON tidak terbaca. Pastikan seluruh isi backup ditempel dengan lengkap.',
+      };
+    }
+  };
+
   const clearAllData = () => {
     setTotalBalanceState(0);
     setTransactions([]);
@@ -332,12 +451,17 @@ export function FinanceProvider({ children }: { children: React.ReactNode }) {
         setNotifAccessConfirmed,
         setTotalBalance,
         addTransaction,
+        editTransaction,
         deleteTransaction,
         updateBudgetRule,
         addGoal,
+        updateGoal,
+        deleteGoal,
         contributeGoal,
         withdrawGoal,
         useSavings,
+        exportBackupJson,
+        importBackupJson,
         hasSavedToday,
         clearAllData,
       }}

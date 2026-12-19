@@ -1,6 +1,7 @@
 import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import {
+  Alert,
   KeyboardAvoidingView,
   LayoutAnimation,
   Modal,
@@ -40,6 +41,8 @@ export default function TargetsScreen() {
   const {
     goals,
     addGoal,
+    updateGoal,
+    deleteGoal,
     contributeGoal,
     withdrawGoal,
     analytics,
@@ -53,6 +56,7 @@ export default function TargetsScreen() {
   const cycleShortLabel = savingIntervalDays > 1 ? `/${savingIntervalDays} hr` : '/hr';
 
   const [modalVisible, setModalVisible] = useState(false);
+  const [editingGoalId, setEditingGoalId] = useState<string | null>(null);
   const [newGoalName, setNewGoalName] = useState('');
   const [newGoalTarget, setNewGoalTarget] = useState('');
   const [newGoalDuration, setNewGoalDuration] = useState('2');
@@ -101,6 +105,45 @@ export default function TargetsScreen() {
   const incomePct = cashflowTotal > 0 ? Math.round(incomeRatio * 100) : 0;
   const expensePct = cashflowTotal > 0 ? 100 - incomePct : 0;
 
+  const openCreateGoalModal = () => {
+    setEditingGoalId(null);
+    setNewGoalName('');
+    setNewGoalTarget('');
+    setNewGoalDuration('2');
+    setNewGoalUnit('month');
+    setModalVisible(true);
+  };
+
+  const openEditGoalModal = (goal: (typeof goals)[number]) => {
+    setEditingGoalId(goal.id);
+    setNewGoalName(goal.name);
+    setNewGoalTarget(formatNumberInput(String(goal.targetAmount)));
+    const days = goal.targetDays ?? 30;
+    if (days >= 30 && days % 30 === 0) {
+      setNewGoalUnit('month');
+      setNewGoalDuration(String(days / 30));
+    } else {
+      setNewGoalUnit('day');
+      setNewGoalDuration(String(days));
+    }
+    setModalVisible(true);
+  };
+
+  const confirmDeleteGoal = (goal: (typeof goals)[number]) => {
+    Alert.alert(
+      'Hapus Target?',
+      `Hapus target "${goal.name}"? Riwayat transaksi di Beranda tetap tersimpan.`,
+      [
+        { text: 'Batal', style: 'cancel' },
+        {
+          text: 'Hapus',
+          style: 'destructive',
+          onPress: () => deleteGoal(goal.id),
+        },
+      ]
+    );
+  };
+
   const handleAddGoal = () => {
     const target = parseNumberInput(newGoalTarget);
     const dur = Math.max(1, parseInt(newGoalDuration.replace(/\D/g, ''), 10) || 1);
@@ -112,6 +155,23 @@ export default function TargetsScreen() {
         type: 'error',
         title: 'Data Belum Lengkap',
         message: 'Isi nama target dan nominal target tabungan.',
+      });
+      return;
+    }
+
+    if (editingGoalId) {
+      updateGoal(editingGoalId, {
+        name: newGoalName,
+        targetAmount: target,
+        targetDays,
+      });
+      setEditingGoalId(null);
+      setModalVisible(false);
+      setFeedback({
+        visible: true,
+        type: 'success',
+        title: 'Target Diperbarui',
+        message: `Target "${newGoalName.trim()}" diubah ke ${formatIDR(target)} (${dur} ${newGoalUnit === 'month' ? 'bulan' : 'hari'}).`,
       });
       return;
     }
@@ -316,8 +376,16 @@ export default function TargetsScreen() {
               <View style={styles.heroGoalCard}>
                 <View style={styles.goalTop}>
                   <Text style={styles.heroGoalTitle}>{primaryGoal.name}</Text>
-                  <View style={styles.pctBadge}>
-                    <Text style={styles.pctBadgeText}>{pct}%</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Pressable onPress={() => openEditGoalModal(primaryGoal)} hitSlop={8}>
+                      <Feather name="edit-2" size={14} color={THEME.onPrimaryContainer} />
+                    </Pressable>
+                    <Pressable onPress={() => confirmDeleteGoal(primaryGoal)} hitSlop={8}>
+                      <Feather name="trash-2" size={14} color="#FCA5A5" />
+                    </Pressable>
+                    <View style={styles.pctBadge}>
+                      <Text style={styles.pctBadgeText}>{pct}%</Text>
+                    </View>
                   </View>
                 </View>
 
@@ -501,7 +569,7 @@ export default function TargetsScreen() {
             <View style={styles.card}>
               <View style={styles.otherHeaderRow}>
                 <Text style={styles.cardTitle}>Target Lainnya</Text>
-                <ScalePressable style={styles.addSmallBtn} onPress={() => setModalVisible(true)}>
+                <ScalePressable style={styles.addSmallBtn} onPress={openCreateGoalModal}>
                   <Feather name="plus" size={14} color={THEME.primary} />
                   <Text style={styles.addSmallText}>Tambah</Text>
                 </ScalePressable>
@@ -526,7 +594,15 @@ export default function TargetsScreen() {
                     <View key={g.id} style={styles.otherGoalItem}>
                       <View style={styles.goalTop}>
                         <Text style={styles.otherGoalName}>{g.name}</Text>
-                        <Text style={styles.otherGoalPct}>{pct}%</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                          <Pressable onPress={() => openEditGoalModal(g)} hitSlop={8}>
+                            <Feather name="edit-2" size={13} color={THEME.textMuted} />
+                          </Pressable>
+                          <Pressable onPress={() => confirmDeleteGoal(g)} hitSlop={8}>
+                            <Feather name="trash-2" size={13} color={THEME.error} />
+                          </Pressable>
+                          <Text style={styles.otherGoalPct}>{pct}%</Text>
+                        </View>
                       </View>
                       <AnimatedProgressBar
                         percentage={pct}
@@ -585,7 +661,9 @@ export default function TargetsScreen() {
         >
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={styles.cardTitle}>Buat Target Tabungan</Text>
+              <Text style={styles.cardTitle}>
+                {editingGoalId ? 'Edit Target Tabungan' : 'Buat Target Tabungan'}
+              </Text>
               <Pressable onPress={() => setModalVisible(false)}>
                 <Feather name="x" size={20} color={THEME.textMuted} />
               </Pressable>
