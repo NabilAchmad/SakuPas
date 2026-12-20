@@ -60,7 +60,17 @@ export default function TargetsScreen() {
   const [newGoalName, setNewGoalName] = useState('');
   const [newGoalTarget, setNewGoalTarget] = useState('');
   const [newGoalDuration, setNewGoalDuration] = useState('2');
-  const [newGoalUnit, setNewGoalUnit] = useState<'month' | 'day'>('month');
+  const [newGoalUnit, setNewGoalUnit] = useState<'month' | 'day' | 'date'>('month');
+  const [selectedDeadline, setSelectedDeadline] = useState<Date>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return d;
+  });
+  const [calendarMonth, setCalendarMonth] = useState<{ year: number; month: number }>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 30);
+    return { year: d.getFullYear(), month: d.getMonth() };
+  });
 
   // Withdraw / use saved goal money modal
   const [withdrawGoalId, setWithdrawGoalId] = useState<string | null>(null);
@@ -105,12 +115,27 @@ export default function TargetsScreen() {
   const incomePct = cashflowTotal > 0 ? Math.round(incomeRatio * 100) : 0;
   const expensePct = cashflowTotal > 0 ? 100 - incomePct : 0;
 
+  const diffDaysFromToday = (targetDate: Date) => {
+    const now = new Date();
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const targetStart = new Date(
+      targetDate.getFullYear(),
+      targetDate.getMonth(),
+      targetDate.getDate()
+    ).getTime();
+    return Math.max(1, Math.round((targetStart - todayStart) / (1000 * 60 * 60 * 24)));
+  };
+
   const openCreateGoalModal = () => {
+    const defaultDeadline = new Date();
+    defaultDeadline.setDate(defaultDeadline.getDate() + 30);
     setEditingGoalId(null);
     setNewGoalName('');
     setNewGoalTarget('');
     setNewGoalDuration('2');
     setNewGoalUnit('month');
+    setSelectedDeadline(defaultDeadline);
+    setCalendarMonth({ year: defaultDeadline.getFullYear(), month: defaultDeadline.getMonth() });
     setModalVisible(true);
   };
 
@@ -119,6 +144,10 @@ export default function TargetsScreen() {
     setNewGoalName(goal.name);
     setNewGoalTarget(formatNumberInput(String(goal.targetAmount)));
     const days = goal.targetDays ?? 30;
+    const dl = goal.deadlineISO ? new Date(goal.deadlineISO) : new Date(Date.now() + days * 86400000);
+    setSelectedDeadline(dl);
+    setCalendarMonth({ year: dl.getFullYear(), month: dl.getMonth() });
+
     if (days >= 30 && days % 30 === 0) {
       setNewGoalUnit('month');
       setNewGoalDuration(String(days / 30));
@@ -147,7 +176,20 @@ export default function TargetsScreen() {
   const handleAddGoal = () => {
     const target = parseNumberInput(newGoalTarget);
     const dur = Math.max(1, parseInt(newGoalDuration.replace(/\D/g, ''), 10) || 1);
-    const targetDays = newGoalUnit === 'month' ? dur * 30 : dur;
+    const targetDays =
+      newGoalUnit === 'date'
+        ? diffDaysFromToday(selectedDeadline)
+        : newGoalUnit === 'month'
+        ? dur * 30
+        : dur;
+    const durationSummary =
+      newGoalUnit === 'date'
+        ? `${targetDays} hari (${selectedDeadline.toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+          })})`
+        : `${dur} ${newGoalUnit === 'month' ? 'bulan' : 'hari'}`;
 
     if (!newGoalName.trim() || target <= 0) {
       setFeedback({
@@ -171,7 +213,7 @@ export default function TargetsScreen() {
         visible: true,
         type: 'success',
         title: 'Target Diperbarui',
-        message: `Target "${newGoalName.trim()}" diubah ke ${formatIDR(target)} (${dur} ${newGoalUnit === 'month' ? 'bulan' : 'hari'}).`,
+        message: `Target "${newGoalName.trim()}" diubah ke ${formatIDR(target)} (${durationSummary}).`,
       });
       return;
     }
@@ -186,7 +228,7 @@ export default function TargetsScreen() {
       visible: true,
       type: 'success',
       title: 'Target Dibuat',
-      message: `Untuk capai ${formatIDR(target)} dalam ${dur} ${newGoalUnit === 'month' ? 'bulan' : 'hari'}, sisihkan minimal ${formatIDR(dailyMin)}/hari.`,
+      message: `Untuk capai ${formatIDR(target)} dalam ${durationSummary}, sisihkan minimal ${formatIDR(dailyMin)}/hari.`,
     });
   };
 
@@ -299,7 +341,12 @@ export default function TargetsScreen() {
 
   const previewTargetNum = parseNumberInput(newGoalTarget);
   const previewDurNum = Math.max(1, parseInt(newGoalDuration.replace(/\D/g, ''), 10) || 1);
-  const previewDays = newGoalUnit === 'month' ? previewDurNum * 30 : previewDurNum;
+  const previewDays =
+    newGoalUnit === 'date'
+      ? diffDaysFromToday(selectedDeadline)
+      : newGoalUnit === 'month'
+      ? previewDurNum * 30
+      : previewDurNum;
   const previewDailyMin = previewTargetNum > 0 ? Math.ceil(previewTargetNum / previewDays) : 0;
 
   return (
@@ -687,42 +734,139 @@ export default function TargetsScreen() {
 
             <Text style={styles.fieldLabel}>Target tercapai dalam:</Text>
             <View style={styles.durationRow}>
-              <TextInput
-                style={[styles.modalInput, { flex: 0.4, textAlign: 'center' }]}
-                keyboardType="numeric"
-                value={newGoalDuration}
-                onChangeText={(t) => setNewGoalDuration(t.replace(/\D/g, ''))}
-                placeholder="2"
-              />
+              {newGoalUnit !== 'date' && (
+                <TextInput
+                  style={[styles.modalInput, { flex: 0.36, textAlign: 'center' }]}
+                  keyboardType="numeric"
+                  value={newGoalDuration}
+                  onChangeText={(t) => setNewGoalDuration(t.replace(/\D/g, ''))}
+                  placeholder="2"
+                />
+              )}
               <View style={[styles.toggleWrap, { flex: 1 }]}>
-                <Pressable
-                  style={[styles.toggleBtn, newGoalUnit === 'month' && styles.toggleBtnActive]}
-                  onPress={() => {
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                    setNewGoalUnit('month');
-                  }}
-                >
-                  <Text
-                    style={[styles.toggleText, newGoalUnit === 'month' && styles.toggleTextActive]}
+                {(
+                  [
+                    { key: 'month', label: 'Bulan' },
+                    { key: 'day', label: 'Hari' },
+                    { key: 'date', label: 'Tanggal' },
+                  ] as const
+                ).map((opt) => (
+                  <Pressable
+                    key={opt.key}
+                    style={[styles.toggleBtn, newGoalUnit === opt.key && styles.toggleBtnActive]}
+                    onPress={() => {
+                      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                      setNewGoalUnit(opt.key);
+                    }}
                   >
-                    Bulan
-                  </Text>
-                </Pressable>
-                <Pressable
-                  style={[styles.toggleBtn, newGoalUnit === 'day' && styles.toggleBtnActive]}
-                  onPress={() => {
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                    setNewGoalUnit('day');
-                  }}
-                >
-                  <Text
-                    style={[styles.toggleText, newGoalUnit === 'day' && styles.toggleTextActive]}
-                  >
-                    Hari
-                  </Text>
-                </Pressable>
+                    <Text
+                      style={[
+                        styles.toggleText,
+                        newGoalUnit === opt.key && styles.toggleTextActive,
+                      ]}
+                    >
+                      {opt.label}
+                    </Text>
+                  </Pressable>
+                ))}
               </View>
             </View>
+
+            {newGoalUnit === 'date' && (() => {
+              const now = new Date();
+              const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+              const { year, month } = calendarMonth;
+              const firstWeekday = new Date(year, month, 1).getDay();
+              const daysInMonth = new Date(year, month + 1, 0).getDate();
+              const canGoPrev =
+                year > now.getFullYear() || (year === now.getFullYear() && month > now.getMonth());
+              const monthLabel = new Date(year, month, 1).toLocaleDateString('id-ID', {
+                month: 'long',
+                year: 'numeric',
+              });
+              const cells: (number | null)[] = [
+                ...Array(firstWeekday).fill(null),
+                ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+              ];
+
+              return (
+                <View style={styles.calendarBox}>
+                  <View style={styles.calHeader}>
+                    <Pressable
+                      disabled={!canGoPrev}
+                      onPress={() => {
+                        const prev = new Date(year, month - 1, 1);
+                        setCalendarMonth({ year: prev.getFullYear(), month: prev.getMonth() });
+                      }}
+                      hitSlop={8}
+                      style={{ opacity: canGoPrev ? 1 : 0.3 }}
+                    >
+                      <Feather name="chevron-left" size={18} color={THEME.text} />
+                    </Pressable>
+                    <Text style={styles.calMonthTitle}>{monthLabel}</Text>
+                    <Pressable
+                      onPress={() => {
+                        const next = new Date(year, month + 1, 1);
+                        setCalendarMonth({ year: next.getFullYear(), month: next.getMonth() });
+                      }}
+                      hitSlop={8}
+                    >
+                      <Feather name="chevron-right" size={18} color={THEME.text} />
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.calWeekRow}>
+                    {['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'].map((d) => (
+                      <Text key={d} style={styles.calWeekLabel}>
+                        {d}
+                      </Text>
+                    ))}
+                  </View>
+
+                  <View style={styles.calGrid}>
+                    {cells.map((day, idx) => {
+                      if (day === null) {
+                        return <View key={`empty-${idx}`} style={styles.calCell} />;
+                      }
+                      const cellDate = new Date(year, month, day);
+                      const isDisabled = cellDate.getTime() <= todayStart;
+                      const isSelected =
+                        selectedDeadline.getFullYear() === year &&
+                        selectedDeadline.getMonth() === month &&
+                        selectedDeadline.getDate() === day;
+                      return (
+                        <Pressable
+                          key={`day-${day}`}
+                          disabled={isDisabled}
+                          style={[
+                            styles.calCell,
+                            isSelected && styles.calCellSelected,
+                            isDisabled && { opacity: 0.25 },
+                          ]}
+                          onPress={() => setSelectedDeadline(cellDate)}
+                        >
+                          <Text
+                            style={[styles.calDayText, isSelected && styles.calDayTextSelected]}
+                          >
+                            {day}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <Text style={styles.calSummary}>
+                    Tercapai pada{' '}
+                    {selectedDeadline.toLocaleDateString('id-ID', {
+                      day: 'numeric',
+                      month: 'short',
+                      year: 'numeric',
+                    })}{' '}
+                    ({previewDays} hari lagi)
+                  </Text>
+                </View>
+              );
+            })()}
 
             {previewDailyMin > 0 && (
               <View style={styles.previewBox}>
@@ -1263,5 +1407,64 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 14,
+  },
+  calendarBox: {
+    backgroundColor: THEME.background,
+    borderWidth: 1,
+    borderColor: THEME.border,
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+  },
+  calHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 4,
+  },
+  calMonthTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: THEME.text,
+  },
+  calWeekRow: {
+    flexDirection: 'row',
+  },
+  calWeekLabel: {
+    width: '14.285%',
+    textAlign: 'center',
+    fontSize: 10,
+    fontWeight: '700',
+    color: THEME.textMuted,
+  },
+  calGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  calCell: {
+    width: '14.285%',
+    aspectRatio: 1.25,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+  },
+  calCellSelected: {
+    backgroundColor: THEME.primary,
+  },
+  calDayText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.text,
+  },
+  calDayTextSelected: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+  },
+  calSummary: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: THEME.primary,
+    textAlign: 'center',
+    marginTop: 2,
   },
 });
